@@ -11,20 +11,34 @@ import { ratingFromMetadata } from '../rating/rating-tags';
 import { moodValuesFromNative } from '../tags/mood-values';
 import type { ParsedTrackMetadata } from './scan-ipc';
 
-function yearFromMetadata(common: {
-  year?: number | null;
-  date?: string | null;
-}): number | null {
-  if (common.year != null && common.year > 0) {
-    return common.year;
+function positiveYear(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 9999) {
+    return value;
   }
-  if (common.date) {
-    const year = new Date(common.date).getFullYear();
-    if (Number.isFinite(year) && year > 0) {
-      return year;
+  if (typeof value === 'string') {
+    const match = value.trim().match(/^(\d{4})\b/);
+    if (!match) {
+      return null;
     }
+    const year = Number(match[1]);
+    return year > 0 && year <= 9999 ? year : null;
   }
   return null;
+}
+
+/** Year from a tag value or a release date, without Date timezone shifts. */
+export function releaseYearFromCommon(common: {
+  year?: unknown;
+  date?: string | null;
+  originalyear?: unknown;
+  originaldate?: string | null;
+}): number | null {
+  return (
+    positiveYear(common.year) ??
+    positiveYear(common.date) ??
+    positiveYear(common.originalyear) ??
+    positiveYear(common.originaldate)
+  );
 }
 
 function genresFromMetadata(common: { genre?: string[] | null }): string[] {
@@ -64,7 +78,7 @@ function metadataFromParsed(
     trackNo: common.track?.no ?? null,
     durationMs: null,
     rating: ratingFromMetadata(meta),
-    year: yearFromMetadata(common),
+    year: releaseYearFromCommon(common),
     genres: genresFromMetadata(common),
     musicbrainzArtistId: musicbrainzArtistIdFromMetadata(common),
     musicbrainzRecordingId:
@@ -100,6 +114,8 @@ export interface ReadTrackMetadataOptions {
 
 export interface ReadTrackMetadataResult {
   metadata: ParsedTrackMetadata;
+  /** False when the file could not be parsed and metadata is filename fallback. */
+  tagsRead: boolean;
 }
 
 async function parseTagsFromHeader(
@@ -147,6 +163,7 @@ export async function readTrackMetadata(
     );
     return {
       metadata: metadataFromParsed(meta, relativePath, stem),
+      tagsRead: true,
     };
   } catch {
     return {
@@ -164,6 +181,7 @@ export async function readTrackMetadata(
         isrc: null,
         moodValues: [],
       },
+      tagsRead: false,
     };
   }
 }

@@ -110,6 +110,51 @@ function artistFromRelativePath(parts: string[]): string | null {
   return grandparent ?? null;
 }
 
+/**
+ * True when the catalogue row is still the filename/folder guess from the
+ * first scan pass, not tags read from the file.
+ */
+export function metadataMatchesFilenameFallback(
+  row: {
+    title: string;
+    artist: string | null;
+    album: string | null;
+    albumArtist: string | null;
+    trackNo: number | null;
+    year: number | null;
+  },
+  relativePath: string,
+): boolean {
+  if (row.year != null || row.trackNo != null || row.albumArtist) {
+    return false;
+  }
+  const stem = basename(relativePath, extname(relativePath));
+  const fallback = fallbackMetadata(relativePath, stem);
+  return (
+    row.title === fallback.title &&
+    (row.artist ?? null) === fallback.artist &&
+    (row.album ?? null) === fallback.album
+  );
+}
+
+export function rowStillHasFilenameFallback(
+  row: {
+    title: string;
+    artist: string | null;
+    album: string | null;
+    albumArtist: string | null;
+    trackNo: number | null;
+    year: number | null;
+    metadataStatus: string;
+  },
+  relativePath: string,
+): boolean {
+  return (
+    row.metadataStatus === 'ready' &&
+    metadataMatchesFilenameFallback(row, relativePath)
+  );
+}
+
 export function fallbackMetadata(
   relativePath: string,
   stem: string,

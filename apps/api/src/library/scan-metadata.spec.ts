@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as durationUtils from './duration-utils';
 import * as fsTimeout from './fs-timeout';
-import { readTrackMetadata } from './scan-metadata';
+import { readTrackMetadata, releaseYearFromCommon } from './scan-metadata';
 
 vi.mock('music-metadata', () => ({
   parseBuffer: vi.fn(async () => ({
@@ -31,5 +31,14 @@ describe('readTrackMetadata', () => {
     expect(result.metadata.title).toBe('Test Song');
     expect(result.metadata.artist).toBe('Test Artist');
     expect(result.metadata.durationMs).toBeNull();
+    expect(result.tagsRead).toBe(true);
+  });
+});
+
+describe('releaseYearFromCommon', () => {
+  it('reads a year from a date string without shifting timezone', () => {
+    expect(releaseYearFromCommon({ date: '2024-01-01' })).toBe(2024);
+    expect(releaseYearFromCommon({ year: 2024 })).toBe(2024);
+    expect(releaseYearFromCommon({ originalyear: 1999 })).toBe(1999);
   });
 });

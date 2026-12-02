@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildLibraryRelativePath,
+  chooseMoveTarget,
   formatTrackFileName,
   letterFolderForArtist,
+  normalizeLayoutYear,
   sanitizePathSegment,
   validateLibraryLayoutMetadata,
   withConflictSuffix,
@@ -99,5 +101,66 @@ describe('library-path-layout', () => {
     expect(withConflictSuffix('/a/01 - Song.mp3', 2)).toBe(
       '/a/01 - Song (2).mp3',
     );
+  });
+
+  it('accepts a year stored as a numeric string or bigint', () => {
+    expect(normalizeLayoutYear('2024')).toBe(2024);
+    expect(normalizeLayoutYear(2024n)).toBe(2024);
+    expect(
+      validateLibraryLayoutMetadata(
+        {
+          title: 'T',
+          artist: 'A',
+          albumArtist: null,
+          album: 'Al',
+          year: '2024' as unknown as number,
+          trackNo: 1,
+          fileExtension: '.mp3',
+        },
+        true,
+      ),
+    ).toEqual([]);
+  });
+
+  it('does not treat the source file as a destination conflict', () => {
+    const canonical =
+      '/music/P/Pressure Cooker Studios/2024 - Manor Lords - Soundtrack/12 - Mayenzeit one neidt.mp3';
+    const chosen = chooseMoveTarget(canonical, canonical, () => true);
+    expect(chosen).toEqual({
+      ok: true,
+      targetAbsolute: canonical,
+      conflict: false,
+      alreadyInPlace: true,
+    });
+  });
+
+  it('leaves a file that already has a conflict suffix where it is', () => {
+    const canonical = '/music/A/Artist/2024 - Album/01 - Song.mp3';
+    const source = '/music/A/Artist/2024 - Album/01 - Song (2).mp3';
+    const chosen = chooseMoveTarget(canonical, source, (candidate) =>
+      candidate === canonical || candidate === source,
+    );
+    expect(chosen).toEqual({
+      ok: true,
+      targetAbsolute: source,
+      conflict: false,
+      alreadyInPlace: true,
+    });
+  });
+
+  it('suffixes when a different file already occupies the destination', () => {
+    const canonical = '/music/A/Artist/2024 - Album/01 - Song.mp3';
+    const source = '/music/Inbox/Song.mp3';
+    const chosen = chooseMoveTarget(
+      canonical,
+      source,
+      (candidate) => candidate === canonical,
+    );
+    expect(chosen).toEqual({
+      ok: true,
+      targetAbsolute: '/music/A/Artist/2024 - Album/01 - Song (2).mp3',
+      conflict: true,
+      alreadyInPlace: false,
+    });
   });
 });

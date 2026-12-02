@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   estimateScanRate,
   fallbackMetadata,
+  rowStillHasFilenameFallback,
   formatPhase1ScanMessage,
   formatPhase2ScanMessage,
   formatScanCompleteMessage,
@@ -109,6 +110,45 @@ describe('formatScanProgressMessage', () => {
         85.4,
       ),
     ).toBe('Scanning Rock (2/5) · 1,200 files · ~85/s');
+  });
+});
+
+describe('rowStillHasFilenameFallback', () => {
+  it('detects a catalogue row that still mirrors the filename', () => {
+    const relativePath =
+      'P/Pressure Cooker Studios/2024 - Manor Lords - Soundtrack/12 - Mayenzeit one neidt.mp3';
+    const fallback = fallbackMetadata(
+      relativePath,
+      '12 - Mayenzeit one neidt',
+    );
+    expect(
+      rowStillHasFilenameFallback(
+        {
+          title: fallback.title,
+          artist: fallback.artist,
+          album: fallback.album,
+          albumArtist: null,
+          trackNo: null,
+          year: null,
+          metadataStatus: 'ready',
+        },
+        relativePath,
+      ),
+    ).toBe(true);
+    expect(
+      rowStillHasFilenameFallback(
+        {
+          title: 'Mayenzeit one neidt',
+          artist: 'Pressure Cooker Studios',
+          album: 'Manor Lords - Soundtrack',
+          albumArtist: 'Pressure Cooker Studios',
+          trackNo: 12,
+          year: 2024,
+          metadataStatus: 'ready',
+        },
+        relativePath,
+      ),
+    ).toBe(false);
   });
 });
 

@@ -1,10 +1,15 @@
 import { extname } from 'node:path';
 import { LibraryPlacement } from '@karaokej/shared';
-import { buildLibraryRelativePath } from './library-path-layout';
+import {
+  buildLibraryRelativePath,
+  isUnknownArtistFolder,
+  letterFolderForArtist,
+} from './library-path-layout';
 import {
   stripCataloguePath,
   type LibraryPathLayout,
 } from './library-paths';
+import { metadataMatchesFilenameFallback } from './fs-utils';
 
 export interface LibraryPlacementInput {
   cataloguePath: string;
@@ -32,6 +37,41 @@ function fileExtension(cataloguePath: string, format: string): string {
   }
   const trimmed = format.trim().toLowerCase();
   return trimmed ? `.${trimmed.replace(/^\./, '')}` : '';
+}
+
+const CANONICAL_ALBUM_FOLDER = /^(?:\d{4} - .+|Singles)$/;
+const CANONICAL_TRACK_FILE = /^(?:\d{1,3} - )?.+\.[^.]+$/;
+
+/**
+ * True when a path under the main library already follows
+ * Letter/Artist/Year - Album/NN - Title (or the Unknown Artist / Singles forms).
+ * Used when tags are incomplete, so a destination path cannot be built, but the
+ * file is already filed in the library layout.
+ */
+export function pathHasCanonicalLayoutShape(relativeUnderMain: string): boolean {
+  const parts = relativeUnderMain.replace(/\\/g, '/').split('/').filter(Boolean);
+  let artist: string;
+  let albumFolder: string;
+  let file: string;
+  if (parts.length === 3 && isUnknownArtistFolder(parts[0] ?? '')) {
+    artist = parts[0]!;
+    albumFolder = parts[1]!;
+    file = parts[2]!;
+  } else if (parts.length === 4) {
+    const letter = parts[0]!;
+    artist = parts[1]!;
+    albumFolder = parts[2]!;
+    file = parts[3]!;
+    if (isUnknownArtistFolder(artist) || letterFolderForArtist(artist) !== letter) {
+      return false;
+    }
+  } else {
+    return false;
+  }
+  if (!CANONICAL_ALBUM_FOLDER.test(albumFolder) || !CANONICAL_TRACK_FILE.test(file)) {
+    return false;
+  }
+  return artist.length > 0;
 }
 
 /** True when actual equals canonical, or canonical with a move conflict suffix `(N)`. */
@@ -122,6 +162,25 @@ export function classifyLibraryPlacement(
     fileExtension: fileExtension(input.cataloguePath, input.format),
   });
   if (!expected) {
+    // The catalogue still has the filename guess (year stuffed into the album
+    // folder name). A file already in Letter/Artist/Year - Album/NN - Title
+    // is in the library layout; the crosshair would only offer a broken move.
+    if (
+      pathHasCanonicalLayoutShape(underMain) &&
+      metadataMatchesFilenameFallback(
+        {
+          title: input.title,
+          artist: input.artist,
+          album: input.album,
+          albumArtist: input.albumArtist,
+          trackNo: input.trackNo,
+          year: input.year,
+        },
+        input.cataloguePath,
+      )
+    ) {
+      return 'organized';
+    }
     return 'in_main_unsorted';
   }
   if (matchesCanonicalLayoutPath(underMain, expected)) {

@@ -1404,6 +1404,9 @@ export function LibraryPage() {
           setTracks((prev) =>
             prev.map((track) => (track.id === updated.id ? updated : track)),
           );
+          setMetadataTrack((current) =>
+            current?.id === updated.id ? updated : current,
+          );
         }}
       />
 

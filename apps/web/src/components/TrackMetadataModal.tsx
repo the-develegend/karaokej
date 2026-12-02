@@ -185,6 +185,7 @@ export function TrackMetadataModal({
   const [saveError, setSaveError] = useState<string | null>(null);
   const saveErrorRef = useRef<HTMLParagraphElement>(null);
   const [moveFieldErrors, setMoveFieldErrors] = useState<string[]>([]);
+  const [alreadyInPlace, setAlreadyInPlace] = useState(false);
   const [saving, setSaving] = useState(false);
   const [movePhase, setMovePhase] = useState<MovePhase>('idle');
   const [movePreview, setMovePreview] = useState<TrackMovePreviewDto | null>(
@@ -288,6 +289,7 @@ export function TrackMetadataModal({
     setMovePhase('idle');
     setMovePreview(null);
     setMoveFieldErrors([]);
+    setAlreadyInPlace(false);
     setSavedBaseline(null);
     setDiskSnapshot(null);
     setCompareMode(false);
@@ -319,6 +321,9 @@ export function TrackMetadataModal({
         setDurationMs(metadata.durationMs);
         setSavedBaseline(snapshot);
         setDiskSnapshot(snapshot);
+        if (metadata.catalogueTrack) {
+          onSaved?.(metadata.catalogueTrack);
+        }
         const q = [snapshot.artist, snapshot.title].filter(Boolean).join(' ');
         setSearchQuery(q);
         setSelectedProviders(providers);
@@ -590,6 +595,15 @@ export function TrackMetadataModal({
     setError(null);
     try {
       const preview = await api.previewTrackMove(track.id);
+      if (preview.track) {
+        onSaved?.(preview.track);
+      }
+      if (preview.alreadyInPlace) {
+        setAlreadyInPlace(true);
+        setMovePreview(null);
+        setMovePhase('idle');
+        return;
+      }
       setMovePreview(preview);
       setMovePhase('confirm');
     } catch (err) {
@@ -965,6 +979,11 @@ export function TrackMetadataModal({
                 layout.
               </p>
             ) : null}
+            {alreadyInPlace || track?.libraryPlacement === 'organized' ? (
+              <p className="lyric-search-hint">
+                This file is already in the library layout.
+              </p>
+            ) : null}
           </div>
 
           {phase === 'loading' && (
@@ -1109,13 +1128,15 @@ export function TrackMetadataModal({
             >
               Search metadata
             </button>
-            <button
-              type="button"
-              disabled={phase !== 'ready' || busy || dirty}
-              onClick={() => void startMove()}
-            >
-              Move to library layout
-            </button>
+            {alreadyInPlace || track?.libraryPlacement === 'organized' ? null : (
+              <button
+                type="button"
+                disabled={phase !== 'ready' || busy || dirty}
+                onClick={() => void startMove()}
+              >
+                Move to library layout
+              </button>
+            )}
             <button
               type="submit"
               className="modal-primary"

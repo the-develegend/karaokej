@@ -52,7 +52,9 @@ export class TrackMetadataService {
     });
   }
 
-  async readFromFile(trackId: number): Promise<TrackMetadataFileDto> {
+  async readFromFile(
+    trackId: number,
+  ): Promise<TrackMetadataFileDto & { catalogueTrack?: TrackDto }> {
     const track = this.library.getTrack(trackId);
     if (!track) {
       throw new NotFoundException('Track not found');
@@ -67,10 +69,14 @@ export class TrackMetadataService {
     });
     const durationMs = await this.probeDuration(absolute, track.relative_path);
     const editable = editableFromParsed(result.metadata);
+    const catalogueTrack = result.tagsRead
+      ? (this.library.adoptParsedLayout(trackId, editable) ?? undefined)
+      : undefined;
     return {
       ...editable,
       durationMs,
       format: track.format,
+      catalogueTrack,
     };
   }
 

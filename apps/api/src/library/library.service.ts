@@ -47,6 +47,7 @@ import {
   formatScanCompleteMessage,
   lyricPathFor,
   makeFingerprint,
+  rowStillHasFilenameFallback,
   yieldEventLoop,
 } from './fs-utils';
 import { sanitizeDurationMs } from './duration-utils';
@@ -85,6 +86,10 @@ import { resolveReliableDurationMs } from './probe-duration';
 import { upsertPathTrack, upsertTagsTrack } from './scan-track-upsert';
 import { loadManagedTagNames } from '../tags/tag-cache';
 import { SettingsService } from '../settings/settings.service';
+import {
+  normalizeLayoutYear,
+  trimMetadata,
+} from './library-path-layout';
 import {
   classifyLibraryPlacement,
   resolveMainRootAbsolute,
@@ -244,6 +249,63 @@ export class LibraryService implements OnModuleInit {
       return undefined;
     }
     return this.tracksToDto([row])[0];
+  }
+
+  /**
+   * Copy layout tags read from the file into the catalogue when the stored
+   * row is still the filename guess or otherwise out of date.
+   * Returns the updated track, or null when nothing changed.
+   */
+  adoptParsedLayout(
+    trackId: number,
+    parsed: {
+      title: string;
+      artist: string | null;
+      album: string | null;
+      albumArtist: string | null;
+      trackNo: number | null;
+      year: number | null;
+    },
+  ): TrackDto | null {
+    const track = this.getTrack(trackId);
+    if (!track) {
+      return null;
+    }
+    const title = trimMetadata(parsed.title);
+    if (!title) {
+      return null;
+    }
+    const artist = trimMetadata(parsed.artist);
+    const album = trimMetadata(parsed.album);
+    const albumArtist = trimMetadata(parsed.albumArtist);
+    const trackNo =
+      typeof parsed.trackNo === 'number' &&
+      Number.isInteger(parsed.trackNo) &&
+      parsed.trackNo > 0
+        ? parsed.trackNo
+        : null;
+    const year = normalizeLayoutYear(parsed.year);
+    const same =
+      track.title === title &&
+      (track.artist ?? null) === artist &&
+      (track.album ?? null) === album &&
+      (track.album_artist ?? null) === albumArtist &&
+      (track.track_no ?? null) === trackNo &&
+      normalizeLayoutYear(track.year) === year &&
+      (track.metadata_status ?? 'ready') === 'ready';
+    if (same) {
+      return null;
+    }
+    this.db.raw
+      .prepare(
+        `UPDATE tracks
+         SET title = ?, artist = ?, album = ?, album_artist = ?, track_no = ?, year = ?,
+             metadata_status = 'ready', updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(title, artist, album, albumArtist, trackNo, year, Date.now(), trackId);
+    this.session.broadcast();
+    return this.getTrackDto(trackId) ?? null;
   }
 
   private tracksToDto(rows: TrackRow[]): TrackDto[] {
@@ -473,13 +535,15 @@ export class LibraryService implements OnModuleInit {
       fsTimeoutMs: this.config.scanFsTimeoutMs,
       relativePath,
     });
-    const metadata = { ...result.metadata, durationMs };
-    const itemWithMeta: ScanChunkItem = {
-      ...pathItem,
-      metadata,
-      hasLrc,
-    };
-    this.upsertTagsTrackInTx(itemWithMeta, metadata, now);
+    if (result.tagsRead) {
+      const metadata = { ...result.metadata, durationMs };
+      const itemWithMeta: ScanChunkItem = {
+        ...pathItem,
+        metadata,
+        hasLrc,
+      };
+      this.upsertTagsTrackInTx(itemWithMeta, metadata, now);
+    }
 
     const row = this.db.raw
       .prepare(`SELECT ${TRACK_SELECT_COLUMNS} FROM tracks WHERE relative_path = ?`)
@@ -1292,6 +1356,7 @@ export class LibraryService implements OnModuleInit {
     const tx = this.db.raw.transaction((batch: ScanChunkItem[]) => {
       for (const item of batch) {
         if (item.unchanged) {
+          this.queueTagRereadIfFilenameFallback(item.relativePath);
           this.markAvailableInTx(item.relativePath, now);
           if (item.hasLrc != null) {
             this.refreshLyricPresenceFromFlagInTx(
@@ -1428,6 +1493,9 @@ export class LibraryService implements OnModuleInit {
           const result = await readTrackMetadata(absolute, row.relative_path, {
             fsTimeoutMs,
           });
+          if (!result.tagsRead) {
+            return;
+          }
           const now = Date.now();
           const item: ScanChunkItem = {
             absolutePath: absolute,
@@ -1454,6 +1522,47 @@ export class LibraryService implements OnModuleInit {
       this.session.broadcast();
       await yieldEventLoop();
     }
+  }
+
+  private queueTagRereadIfFilenameFallback(relativePath: string): void {
+    const row = this.db.raw
+      .prepare(
+        `SELECT title, artist, album, album_artist, track_no, year, metadata_status
+         FROM tracks WHERE relative_path = ?`,
+      )
+      .get(relativePath) as
+      | {
+          title: string;
+          artist: string | null;
+          album: string | null;
+          album_artist: string | null;
+          track_no: number | null;
+          year: number | null;
+          metadata_status: string;
+        }
+      | undefined;
+    if (
+      !row ||
+      !rowStillHasFilenameFallback(
+        {
+          title: row.title,
+          artist: row.artist,
+          album: row.album,
+          albumArtist: row.album_artist,
+          trackNo: row.track_no,
+          year: row.year,
+          metadataStatus: row.metadata_status,
+        },
+        relativePath,
+      )
+    ) {
+      return;
+    }
+    this.db.raw
+      .prepare(
+        `UPDATE tracks SET metadata_status = 'pending' WHERE relative_path = ?`,
+      )
+      .run(relativePath);
   }
 
   private markAvailable(relativePath: string): void {

@@ -109,6 +109,10 @@ export interface TrackMetadataDto {
   musicbrainzRecordingId: string | null;
   musicbrainzReleaseId: string | null;
   isrc: string | null;
+  /**
+   * Set when reading tags refreshed the catalogue row (placement may change).
+   */
+  catalogueTrack?: TrackDto;
 }
 
 export interface TrackMetadataUpdateDto {
@@ -501,6 +505,10 @@ export interface TrackMovePreviewDto {
   toAbsolute: string;
   conflict: boolean;
   sidecars: string[];
+  /** The file is already at the library layout path, so there is nothing to move. */
+  alreadyInPlace: boolean;
+  /** Present when the catalogue row was refreshed from the file tags. */
+  track?: TrackDto;
 }
 
 export interface TrackMoveExecuteDto {

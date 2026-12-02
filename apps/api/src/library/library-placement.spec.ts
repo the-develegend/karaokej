@@ -81,6 +81,43 @@ describe('classifyLibraryPlacement', () => {
     ).toBe('in_main_unsorted');
   });
 
+  it('treats a canonical folder as organized when tags cannot build a path', () => {
+    expect(
+      classifyLibraryPlacement({
+        ...base,
+        title: 'Mayenzeit one neidt',
+        artist: '12',
+        albumArtist: null,
+        album: '2024 - Manor Lords - Soundtrack',
+        year: null,
+        trackNo: null,
+        format: 'mp3',
+        cataloguePath:
+          'P/Pressure Cooker Studios/2024 - Manor Lords - Soundtrack/12 - Mayenzeit one neidt.mp3',
+        layout: single,
+        mainRoot,
+      }),
+    ).toBe('organized');
+  });
+
+  it('keeps a canonical-looking path unsorted when tags point elsewhere', () => {
+    expect(
+      classifyLibraryPlacement({
+        ...base,
+        title: 'Mayenzeit one neidt',
+        artist: 'Other Artist',
+        album: 'Manor Lords - Soundtrack',
+        year: 2024,
+        trackNo: 12,
+        format: 'mp3',
+        cataloguePath:
+          'P/Pressure Cooker Studios/2024 - Manor Lords - Soundtrack/12 - Mayenzeit one neidt.mp3',
+        layout: single,
+        mainRoot,
+      }),
+    ).toBe('in_main_unsorted');
+  });
+
   it('marks incomplete metadata under main as in_main_unsorted', () => {
     expect(
       classifyLibraryPlacement({

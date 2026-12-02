@@ -26,9 +26,11 @@ import { nestingRelative } from './scan-root';
 import { prefixCataloguePath } from './library-paths';
 import {
   buildLibraryRelativePath,
+  chooseMoveTarget,
   validateLibraryLayoutMetadata,
-  withConflictSuffix,
+  type LibraryLayoutMetadata,
 } from './library-path-layout';
+import { readTrackMetadata } from './scan-metadata';
 import { LibraryService } from './library.service';
 
 @Injectable()
@@ -42,12 +44,14 @@ export class TrackMoveService {
   ) {}
 
   async previewMove(trackId: number): Promise<TrackMovePreviewDto> {
-    const plan = this.planMove(trackId);
+    const plan = await this.planMove(trackId);
     return {
       fromAbsolute: plan.fromAbsolute,
       toAbsolute: plan.targetAbsolute,
       conflict: plan.conflict,
-      sidecars: plan.sidecarPaths,
+      sidecars: plan.alreadyInPlace ? [] : plan.sidecarPaths,
+      alreadyInPlace: plan.alreadyInPlace,
+      track: plan.catalogueTrack ?? undefined,
     };
   }
 
@@ -59,7 +63,14 @@ export class TrackMoveService {
     if (!track) {
       throw new NotFoundException('Track not found');
     }
-    const plan = this.planMove(trackId);
+    const plan = await this.planMove(trackId);
+    if (plan.alreadyInPlace) {
+      const current = this.library.getTrackDto(trackId);
+      if (!current) {
+        throw new NotFoundException('Track not found');
+      }
+      return current;
+    }
 
     const cataloguePath = this.cataloguePathForAbsolute(
       plan.targetAbsolute,
@@ -119,14 +130,16 @@ export class TrackMoveService {
     return updated;
   }
 
-  private planMove(trackId: number): {
+  private async planMove(trackId: number): Promise<{
     fromAbsolute: string;
     canonicalAbsolute: string;
     targetAbsolute: string;
     conflict: boolean;
+    alreadyInPlace: boolean;
     sidecarPaths: string[];
     mainRoot: string;
-  } {
+    catalogueTrack: TrackDto | null;
+  }> {
     const track = this.library.getTrack(trackId);
     if (!track) {
       throw new NotFoundException('Track not found');
@@ -138,15 +151,10 @@ export class TrackMoveService {
 
     const mainRoot = this.resolveMainRootAbsolute();
     const mainConfigured = this.settings.getEffectiveMainLibraryPath() != null;
-    const metadata = {
-      title: track.title,
-      artist: track.artist,
-      albumArtist: track.album_artist,
-      album: track.album,
-      year: track.year,
-      trackNo: track.track_no,
-      fileExtension: extname(fromAbsolute).toLowerCase() || `.${track.format}`,
-    };
+    const { metadata, tagsRead } = await this.layoutMetadataForMove(
+      track,
+      fromAbsolute,
+    );
     const validationErrors = validateLibraryLayoutMetadata(
       metadata,
       mainConfigured,
@@ -162,17 +170,75 @@ export class TrackMoveService {
       throw new BadRequestException('Cannot build destination path');
     }
 
+    const catalogueTrack = tagsRead
+      ? this.library.adoptParsedLayout(trackId, metadata)
+      : null;
+
     const canonicalAbsolute = join(mainRoot, ...relativePath.split('/'));
-    const targetAbsolute = this.resolveAvailablePath(canonicalAbsolute);
-    const conflict = targetAbsolute !== canonicalAbsolute;
+    const chosen = chooseMoveTarget(canonicalAbsolute, fromAbsolute, existsSync);
+    if (!chosen.ok) {
+      throw new ConflictException('Too many conflicting files at destination');
+    }
 
     return {
       fromAbsolute,
       canonicalAbsolute,
-      targetAbsolute,
-      conflict,
+      targetAbsolute: chosen.targetAbsolute,
+      conflict: chosen.conflict,
+      alreadyInPlace: chosen.alreadyInPlace,
       sidecarPaths: listStemSidecarPaths(fromAbsolute),
       mainRoot,
+      catalogueTrack,
+    };
+  }
+
+  private async layoutMetadataForMove(
+    track: {
+      relative_path: string;
+      title: string;
+      artist: string | null;
+      album_artist: string | null;
+      album: string | null;
+      year: number | null;
+      track_no: number | null;
+      format: string;
+    },
+    fromAbsolute: string,
+  ): Promise<{ metadata: LibraryLayoutMetadata; tagsRead: boolean }> {
+    const fileExtension =
+      extname(fromAbsolute).toLowerCase() || `.${track.format}`;
+    try {
+      const file = await readTrackMetadata(fromAbsolute, track.relative_path, {
+        fsTimeoutMs: this.config.scanFsTimeoutMs,
+      });
+      if (file.tagsRead) {
+        return {
+          tagsRead: true,
+          metadata: {
+            title: file.metadata.title,
+            artist: file.metadata.artist,
+            albumArtist: file.metadata.albumArtist,
+            album: file.metadata.album,
+            year: file.metadata.year,
+            trackNo: file.metadata.trackNo,
+            fileExtension,
+          },
+        };
+      }
+    } catch {
+      /* fall back to the catalogue row */
+    }
+    return {
+      tagsRead: false,
+      metadata: {
+        title: track.title,
+        artist: track.artist,
+        albumArtist: track.album_artist,
+        album: track.album,
+        year: track.year,
+        trackNo: track.track_no,
+        fileExtension,
+      },
     };
   }
 
@@ -205,23 +271,6 @@ export class TrackMoveService {
       return null;
     }
     return prefixCataloguePath(key, relativeUnderRoot, layout.multiRoot);
-  }
-
-  private resolveAvailablePath(canonical: string): string {
-    if (!existsSync(canonical)) {
-      return canonical;
-    }
-    let suffix = 2;
-    for (;;) {
-      const candidate = withConflictSuffix(canonical, suffix);
-      if (!existsSync(candidate)) {
-        return candidate;
-      }
-      suffix += 1;
-      if (suffix > 500) {
-        throw new ConflictException('Too many conflicting files at destination');
-      }
-    }
   }
 
   private planSidecarMoves(

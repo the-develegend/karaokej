@@ -71,19 +71,42 @@ export function letterFolderForArtist(artistFolder: string): string {
   return '#';
 }
 
+/** Whole years only. Accepts numbers, numeric strings, and sqlite bigints. */
+export function normalizeLayoutYear(value: unknown): number | null {
+  if (typeof value === 'bigint') {
+    if (value <= 0n || value > 9999n) {
+      return null;
+    }
+    return Number(value);
+  }
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 9999) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^\d{1,4}$/.test(trimmed)) {
+      return null;
+    }
+    const year = Number(trimmed);
+    return year > 0 && year <= 9999 ? year : null;
+  }
+  return null;
+}
+
 export function albumFolderName(
   album: string | null,
-  year: number | null,
+  year: unknown,
 ): string | null {
   const trimmedAlbum = trimMetadata(album);
   if (!trimmedAlbum) {
     return SINGLES_ALBUM_FOLDER;
   }
-  if (year == null || !Number.isInteger(year)) {
+  const normalizedYear = normalizeLayoutYear(year);
+  if (normalizedYear == null) {
     return null;
   }
   const albumSegment = sanitizePathSegment(trimmedAlbum);
-  return `${year} - ${albumSegment}`;
+  return `${normalizedYear} - ${albumSegment}`;
 }
 
 export function formatTrackFileName(
@@ -122,7 +145,7 @@ export function validateLibraryLayoutMetadata(
     });
   }
   const album = trimMetadata(metadata.album);
-  if (album && (metadata.year == null || !Number.isInteger(metadata.year))) {
+  if (album && normalizeLayoutYear(metadata.year) == null) {
     errors.push({
       field: 'year',
       message: 'Year is required when an album is set',
@@ -199,6 +222,69 @@ export function buildLibraryRelativePath(
     return null;
   }
   return segments.join('/');
+}
+
+/** Compare library paths regardless of slash style. Windows paths ignore case. */
+export function sameLibraryFilePath(left: string, right: string): boolean {
+  const normalize = (value: string) =>
+    value.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '');
+  const a = normalize(left);
+  const b = normalize(right);
+  if (a === b) {
+    return true;
+  }
+  return process.platform === 'win32' && a.toLowerCase() === b.toLowerCase();
+}
+
+/**
+ * Pick a destination that does not collide with a different file.
+ * The track's own file is not a collision: it is already at that path.
+ */
+export function chooseMoveTarget(
+  canonicalAbsolute: string,
+  sourceAbsolute: string,
+  exists: (candidate: string) => boolean,
+): {
+  ok: true;
+  targetAbsolute: string;
+  conflict: boolean;
+  alreadyInPlace: boolean;
+} | { ok: false } {
+  if (sameLibraryFilePath(canonicalAbsolute, sourceAbsolute)) {
+    return {
+      ok: true,
+      targetAbsolute: sourceAbsolute,
+      conflict: false,
+      alreadyInPlace: true,
+    };
+  }
+  const occupiedByOther = (candidate: string) =>
+    exists(candidate) && !sameLibraryFilePath(candidate, sourceAbsolute);
+  if (!occupiedByOther(canonicalAbsolute)) {
+    return {
+      ok: true,
+      targetAbsolute: canonicalAbsolute,
+      conflict: false,
+      alreadyInPlace: false,
+    };
+  }
+  let suffix = 2;
+  for (;;) {
+    const candidate = withConflictSuffix(canonicalAbsolute, suffix);
+    if (!occupiedByOther(candidate)) {
+      const sourceIsCandidate = sameLibraryFilePath(candidate, sourceAbsolute);
+      return {
+        ok: true,
+        targetAbsolute: sourceIsCandidate ? sourceAbsolute : candidate,
+        conflict: !sourceIsCandidate,
+        alreadyInPlace: sourceIsCandidate,
+      };
+    }
+    suffix += 1;
+    if (suffix > 500) {
+      return { ok: false };
+    }
+  }
 }
 
 export function withConflictSuffix(
