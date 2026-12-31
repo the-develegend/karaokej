@@ -22,6 +22,7 @@ import { SettingsLibraryPathsSection } from '../components/SettingsLibraryPathsS
 import { SettingsToolPathsSection } from '../components/SettingsToolPathsSection';
 import { SettingsMetadataProvidersSection } from '../components/SettingsMetadataProvidersSection';
 import { SettingsGroup } from '../components/SettingsGroup';
+import { formatBuildDate, getBuildInfo } from '../buildInfo';
 
 const RATING_COLOR_FIELDS: Array<{
   key: keyof Pick<
@@ -83,6 +84,8 @@ export function SettingsPage() {
     writeBackgroundMode(mode);
     setBackgroundMode(mode);
   };
+
+  const buildInfo = getBuildInfo();
 
   return (
     <div className="app-shell settings-shell">
@@ -244,6 +247,25 @@ export function SettingsPage() {
               </button>
               {resetMessage && <p className="settings-feedback">{resetMessage}</p>}
             </div>
+          </section>
+        </SettingsGroup>
+
+        <SettingsGroup title="About">
+          <section className="settings-panel">
+            <ul className="settings-list">
+              <li>
+                <span>Version</span>
+                <span className="settings-about-value">{buildInfo.version}</span>
+              </li>
+              <li>
+                <span>Build date</span>
+                <span className="settings-about-value">
+                  {buildInfo.builtAt
+                    ? formatBuildDate(buildInfo.builtAt)
+                    : 'Development'}
+                </span>
+              </li>
+            </ul>
           </section>
         </SettingsGroup>
       </main>

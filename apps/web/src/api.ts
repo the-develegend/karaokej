@@ -379,6 +379,7 @@ export const api = {
       body: JSON.stringify({ volume }),
     }),
   skip: () => request('/api/playback/skip', { method: 'POST' }),
+  previous: () => request('/api/playback/previous', { method: 'POST' }),
   setLoopQueue: (enabled: boolean) =>
     request('/api/playback/loop', {
       method: 'POST',

@@ -102,6 +102,40 @@ export class PlaybackService {
     return this.get();
   }
 
+  /**
+   * Go to the previous queue item, or restart the current track when more than
+   * three seconds in (same pattern as most desktop media players).
+   */
+  previous(): PlaybackStateDto {
+    const row = this.db.raw
+      .prepare(
+        `SELECT current_queue_item_id, position_ms FROM playback_state WHERE id = 1`,
+      )
+      .get() as { current_queue_item_id: number | null; position_ms: number };
+    if (!row.current_queue_item_id) {
+      this.ensureCurrent();
+      this.session.broadcast();
+      return this.get();
+    }
+    if (row.position_ms > 3_000) {
+      return this.seek(0);
+    }
+    const prev = this.queue.previousItemBefore(row.current_queue_item_id);
+    if (prev) {
+      this.setCurrent(prev.id, 'playing');
+    } else if (this.isLoopQueueEnabled()) {
+      const last = this.queue.lastQueueItemId();
+      if (last == null) {
+        return this.seek(0);
+      }
+      this.setCurrent(last, 'playing');
+    } else {
+      return this.seek(0);
+    }
+    this.session.broadcast();
+    return this.get();
+  }
+
   ended(clientId?: string): PlaybackStateDto {
     const playback = this.db.raw
       .prepare(`SELECT player_client_id FROM playback_state WHERE id = 1`)

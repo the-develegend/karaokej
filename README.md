@@ -38,7 +38,7 @@ Then open `http://<host>:3000`.
 
 ## Windows desktop installer (Electron)
 
-From WSL, build an NSIS installer (bundled ffmpeg and yt-dlp; optional Demucs at install time):
+From WSL, build an NSIS installer (bundled ffmpeg and yt-dlp; optional Demucs download at install time, ~2 GB, internet on the Windows PC):
 
 ```bash
 npm run dist:win

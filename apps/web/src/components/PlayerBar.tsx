@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { FiPause, FiPlay, FiSkipForward, FiVolume1, FiVolume2, FiVolumeX } from 'react-icons/fi';
+import {
+  FiPause,
+  FiPlay,
+  FiSkipBack,
+  FiSkipForward,
+  FiVolume1,
+  FiVolume2,
+  FiVolumeX,
+} from 'react-icons/fi';
 import { LuBlend } from 'react-icons/lu';
 import { TrackDto } from '@karaokej/shared';
 import { api } from '../api';
@@ -176,6 +184,15 @@ export function PlayerBar({
         <button
           type="button"
           className="icon-btn"
+          onClick={() => void api.previous()}
+          title="Previous"
+          aria-label="Previous"
+        >
+          <FiSkipBack aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
           onClick={() => void (playing ? api.pause() : api.play())}
           title={playLabel}
           aria-label={playLabel}
@@ -186,8 +203,8 @@ export function PlayerBar({
           type="button"
           className="icon-btn"
           onClick={() => void api.skip()}
-          title="Skip"
-          aria-label="Skip"
+          title="Next"
+          aria-label="Next"
         >
           <FiSkipForward aria-hidden />
         </button>

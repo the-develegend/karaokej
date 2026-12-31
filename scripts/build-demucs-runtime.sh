@@ -60,7 +60,10 @@ python3 -m pip download \
   --python-version "${PYTHON_VERSION%%.*}" \
   --implementation cp \
   --abi cp311 \
-  demucs
+  pip setuptools wheel packaging demucs
+
+log "Downloading get-pip.py"
+curl -fL --retry 3 -o "$STAGING/get-pip.py" https://bootstrap.pypa.io/get-pip.py
 
 cat >"$STAGING/install.ps1" <<'PS1'
 param(
@@ -81,11 +84,18 @@ if (Test-Path $pth) {
 }
 $python = Join-Path $TargetDir 'python.exe'
 $wheels = Join-Path $here 'wheels'
-& $python -m ensurepip --upgrade
-& $python -m pip install --no-index --find-links $wheels demucs
+# Embeddable CPython has no ensurepip; get-pip.py must be vendored for offline installs.
+$getPip = Join-Path $here 'get-pip.py'
+if (-not (Test-Path -LiteralPath $getPip)) {
+  Write-Error "get-pip.py missing from offline Demucs bundle."
+  exit 1
+}
+& $python $getPip --no-index --find-links $wheels --no-warn-script-location
+& $python -m pip install --no-index --find-links $wheels --no-warn-script-location demucs
+Set-Content -LiteralPath (Join-Path $TargetDir 'karaokej-demucs.ok') -Value 'offline' -Encoding ascii
 Write-Host "Demucs installed to $TargetDir"
 PS1
 
 rm -f "$OUT_ZIP"
-(cd "$STAGING" && zip -qr "$OUT_ZIP" install.ps1 embed wheels)
+(cd "$STAGING" && zip -qr "$OUT_ZIP" install.ps1 get-pip.py embed wheels)
 log "Wrote $OUT_ZIP ($(du -h "$OUT_ZIP" | cut -f1))"

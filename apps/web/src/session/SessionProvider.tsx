@@ -302,6 +302,73 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [clientId]);
 
   useEffect(() => {
+    if (!('mediaSession' in navigator)) {
+      return;
+    }
+    const actions = {
+      play: () => {
+        void api.play();
+      },
+      pause: () => {
+        void api.pause();
+      },
+      previoustrack: () => {
+        void api.previous();
+      },
+      nexttrack: () => {
+        void api.skip();
+      },
+    } as const;
+    for (const [action, handler] of Object.entries(actions)) {
+      try {
+        navigator.mediaSession.setActionHandler(
+          action as MediaSessionAction,
+          handler,
+        );
+      } catch {
+        /* unsupported action on this browser */
+      }
+    }
+    return () => {
+      for (const action of Object.keys(actions)) {
+        try {
+          navigator.mediaSession.setActionHandler(
+            action as MediaSessionAction,
+            null,
+          );
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) {
+      return;
+    }
+    const track = state.playback.currentTrack;
+    if (track) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.artist || undefined,
+        album: track.album || undefined,
+      });
+    } else {
+      navigator.mediaSession.metadata = null;
+    }
+    navigator.mediaSession.playbackState =
+      state.playback.status === 'playing'
+        ? 'playing'
+        : state.playback.status === 'paused'
+          ? 'paused'
+          : 'none';
+  }, [
+    state.playback.currentTrack,
+    state.playback.status,
+  ]);
+
+  useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty('--rating-gold', state.settings.ratingGold);
     root.style.setProperty('--rating-silver', state.settings.ratingSilver);

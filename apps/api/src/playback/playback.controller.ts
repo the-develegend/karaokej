@@ -35,6 +35,11 @@ export class PlaybackController {
     return this.playback.skip();
   }
 
+  @Post('previous')
+  previous() {
+    return this.playback.previous();
+  }
+
   @Post('loop')
   setLoop(@Body() body: { enabled?: boolean }) {
     return this.playback.setLoopQueue(Boolean(body?.enabled));

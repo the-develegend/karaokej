@@ -20,6 +20,7 @@
 
 !macro karaokejPreserveDataAndRemoveInstallDir
   StrCpy $R8 "0"
+  StrCpy $R9 "0"
   ${If} ${FileExists} "$INSTDIR\data"
     ClearErrors
     Rename "$INSTDIR\data" "$PLUGINSDIR\karaokej_data_bak"
@@ -29,10 +30,22 @@
       DetailPrint "Note: could not move data folder aside; continuing overwrite."
     ${EndIf}
   ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\demucs-runtime"
+    ClearErrors
+    Rename "$INSTDIR\demucs-runtime" "$PLUGINSDIR\karaokej_demucs_bak"
+    ${IfNot} ${Errors}
+      StrCpy $R9 "1"
+    ${Else}
+      DetailPrint "Note: could not move demucs-runtime aside; continuing overwrite."
+    ${EndIf}
+  ${EndIf}
   RMDir /r "$INSTDIR"
   CreateDirectory "$INSTDIR"
   ${If} $R8 == "1"
     Rename "$PLUGINSDIR\karaokej_data_bak" "$INSTDIR\data"
+  ${EndIf}
+  ${If} $R9 == "1"
+    Rename "$PLUGINSDIR\karaokej_demucs_bak" "$INSTDIR\demucs-runtime"
   ${EndIf}
 !macroend
 
@@ -88,6 +101,13 @@
         DetailPrint "Warning: could not move data folder aside during upgrade."
       ${EndIf}
     ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\demucs-runtime"
+      ClearErrors
+      Rename "$INSTDIR\demucs-runtime" "$PLUGINSDIR\karaokej_demucs_preserve"
+      ${If} ${Errors}
+        DetailPrint "Warning: could not move demucs-runtime aside during upgrade."
+      ${EndIf}
+    ${EndIf}
 
     CreateDirectory "$PLUGINSDIR\old-install"
     Push ""
@@ -102,6 +122,9 @@
       ${If} ${FileExists} "$PLUGINSDIR\karaokej_data_preserve"
         Rename "$PLUGINSDIR\karaokej_data_preserve" "$INSTDIR\data"
       ${EndIf}
+      ${If} ${FileExists} "$PLUGINSDIR\karaokej_demucs_preserve"
+        Rename "$PLUGINSDIR\karaokej_demucs_preserve" "$INSTDIR\demucs-runtime"
+      ${EndIf}
       Abort "Can't rename $INSTDIR to $PLUGINSDIR\old-install."
     ${EndIf}
 
@@ -111,6 +134,9 @@
 
     ${If} ${FileExists} "$PLUGINSDIR\karaokej_data_preserve"
       Rename "$PLUGINSDIR\karaokej_data_preserve" "$INSTDIR\data"
+    ${EndIf}
+    ${If} ${FileExists} "$PLUGINSDIR\karaokej_demucs_preserve"
+      Rename "$PLUGINSDIR\karaokej_demucs_preserve" "$INSTDIR\demucs-runtime"
     ${EndIf}
   ${Else}
     SetOutPath $TEMP
@@ -133,16 +159,15 @@
 !macroend
 
 !macro customInstall
-  ${IfNot} ${FileExists} "$INSTDIR\demucs-runtime\python.exe"
-    IfFileExists "$INSTDIR\resources\demucs-runtime.zip" 0 demucsSkip
-    ${GetSize} "$INSTDIR\resources\demucs-runtime.zip" "/S=0K" $0 $1 $2
-    IntCmp $0 1000000 0 demucsSkip demucsSkip
-    MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "Install Demucs for AI vocal removal?$\n$\nThis adds about 2 GB (CPU-only). Works offline after install. You can skip and use the app without AI vocal removal." IDNO demucsSkip
-    DetailPrint "Extracting Demucs runtime (this may take a few minutes)..."
-    nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -Command "$$zip = ''$INSTDIR\resources\demucs-runtime.zip''; $$staging = ''$INSTDIR\demucs-runtime-staging''; $$target = ''$INSTDIR\demucs-runtime''; Expand-Archive -LiteralPath $$zip -DestinationPath $$staging -Force; & (Join-Path $$staging ''install.ps1'') -TargetDir $$target; Remove-Item -Recurse -Force $$staging"'
+  ; python.exe alone is not enough: a failed download can leave a partial embed runtime.
+  ${IfNot} ${FileExists} "$INSTDIR\demucs-runtime\karaokej-demucs.ok"
+    IfFileExists "$INSTDIR\resources\install-demucs.ps1" 0 demucsSkip
+    MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "Download Demucs for AI vocal removal?$\n$\nThis downloads about 2 GB (CPU-only) and needs internet. Works offline after install. You can skip and use the app without AI vocal removal; re-run this setup later to add Demucs." IDNO demucsSkip
+    DetailPrint "Downloading and installing Demucs (this may take several minutes)..."
+    nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\install-demucs.ps1" -TargetDir "$INSTDIR\demucs-runtime"'
     Pop $0
     ${If} $0 != 0
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Demucs installation failed (exit $0). You can reinstall later from a new setup package."
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Demucs installation failed (exit $0). See demucs-install.log next to Karaokej.exe. Re-run Karaokej Setup to try again."
     ${EndIf}
   demucsSkip:
   ${EndIf}

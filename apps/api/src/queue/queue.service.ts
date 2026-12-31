@@ -282,6 +282,13 @@ export class QueueService {
     return first?.id ?? null;
   }
 
+  lastQueueItemId(): number | null {
+    const last = this.db.raw
+      .prepare(`SELECT id FROM queue_items ORDER BY position DESC, id DESC LIMIT 1`)
+      .get() as { id: number } | undefined;
+    return last?.id ?? null;
+  }
+
   shuffle(): QueueItemDto[] {
     const items = this.db.raw
       .prepare(`SELECT id FROM queue_items ORDER BY position ASC, id ASC`)
@@ -373,6 +380,16 @@ export class QueueService {
         `SELECT id FROM queue_items
          WHERE position > (SELECT position FROM queue_items WHERE id = ?)
          ORDER BY position ASC, id ASC LIMIT 1`,
+      )
+      .get(queueItemId) as { id: number } | undefined;
+  }
+
+  previousItemBefore(queueItemId: number): { id: number } | undefined {
+    return this.db.raw
+      .prepare(
+        `SELECT id FROM queue_items
+         WHERE position < (SELECT position FROM queue_items WHERE id = ?)
+         ORDER BY position DESC, id DESC LIMIT 1`,
       )
       .get(queueItemId) as { id: number } | undefined;
   }

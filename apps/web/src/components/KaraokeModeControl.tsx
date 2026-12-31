@@ -14,6 +14,20 @@ interface KaraokeModeControlProps {
   onChange: (mode: KaraokeMode) => void;
 }
 
+const isDesktopApp = (): boolean =>
+  typeof window !== 'undefined' && window.karaokejDesktop != null;
+
+function demucsUnavailableHint(compact: boolean): string {
+  if (isDesktopApp()) {
+    return compact
+      ? 'AI: re-run Karaokej Setup to download Demucs (~2 GB, internet).'
+      : 'AI vocal removal needs Demucs. Re-run Karaokej Setup and choose to download Demucs (~2 GB, internet required). You can also set a Demucs path on Settings.';
+  }
+  return compact
+    ? 'AI requires Demucs on the server (pipx install demucs).'
+    : 'AI vocal removal requires Demucs on the server. Install with pipx install demucs and set the path on Settings.';
+}
+
 export function KaraokeModeControl({
   mode,
   compact = false,
@@ -62,12 +76,12 @@ export function KaraokeModeControl({
         <p id="karaoke-ai-hint" className="karaoke-mode-hint">
           {demucsAvailable
             ? 'AI mode uses server-side source separation (Demucs). Realtime vocal reduction plays until the instrumental is ready.'
-            : 'AI vocal removal requires Demucs on the server. Install with pipx install demucs and set DEMUCS_PATH in .env.'}
+            : demucsUnavailableHint(false)}
         </p>
       )}
       {compact && !demucsAvailable && (
         <p id="karaoke-ai-hint" className="karaoke-mode-hint compact-hint">
-          AI requires Demucs on the server (pipx install demucs).
+          {demucsUnavailableHint(true)}
         </p>
       )}
     </fieldset>

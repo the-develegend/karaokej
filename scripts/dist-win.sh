@@ -7,17 +7,13 @@ cd "$ROOT"
 
 bash scripts/bump-release-version.sh
 
+# One timestamp for the whole release (installer + Settings About).
+export KARAOKEJ_BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+export KARAOKEJ_VERSION="$(node -p "require('./apps/desktop/package.json').version")"
+
 bash scripts/patch-electron-builder-linux-nsis.sh
 
 bash scripts/fetch-vendor-win.sh
-bash scripts/build-demucs-runtime.sh
-if [[ -f vendor/win/demucs-runtime.zip ]]; then
-  demucs_bytes="$(wc -c <vendor/win/demucs-runtime.zip | tr -d ' ')"
-  if [[ "$demucs_bytes" -lt 1000000 ]]; then
-    echo "Warning: vendor/win/demucs-runtime.zip is only ${demucs_bytes} bytes (placeholder)." >&2
-    echo "Demucs will fail if chosen at install. Build the full runtime (do not set SKIP_DEMUCS) before dist:win." >&2
-  fi
-fi
 bash scripts/stage-electron-app.sh
 
 npm install -w karaokej-desktop

@@ -3058,6 +3058,11 @@ button.metadata-use-applied:hover:not(:disabled) {
   color: var(--muted);
 }
 
+.settings-about-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
 .settings-list {
   list-style: none;
   margin: 1rem 0;

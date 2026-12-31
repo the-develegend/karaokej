@@ -12,6 +12,7 @@ import {
 import { dirname, join } from 'node:path';
 import { openContainingFolder } from './open-folder';
 import { splashHtml } from './splash';
+import { attachThumbar, type ThumbarController } from './thumbar';
 
 const API_HOST = '127.0.0.1';
 
@@ -20,6 +21,7 @@ let apiPid: number | null = null;
 let apiBaseUrl: string | null = null;
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
+let thumbar: ThumbarController | null = null;
 
 const launchedAt = Date.now();
 let startupLog: WriteStream | null = null;
@@ -74,7 +76,8 @@ function buildApiEnv(): NodeJS.ProcessEnv {
   };
 
   const demucsPython = join(root, 'demucs-runtime', 'python.exe');
-  if (existsSync(demucsPython)) {
+  const demucsReady = join(root, 'demucs-runtime', 'karaokej-demucs.ok');
+  if (existsSync(demucsPython) && existsSync(demucsReady)) {
     env.DEMUCS_PATH = demucsPython;
     env.DEMUCS_PYTHON_MODULE = 'demucs';
   }
@@ -307,6 +310,10 @@ async function step<T>(id: string, label: string, fn: () => Promise<T>): Promise
 
 /** Resolves once the main window has rendered and is shown. */
 function createWindow(): Promise<void> {
+  const baseUrl = apiBaseUrl;
+  if (!baseUrl) {
+    throw new Error('API base URL is not ready');
+  }
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -323,7 +330,12 @@ function createWindow(): Promise<void> {
 
   const shown = new Promise<void>((resolve) => {
     mainWindow?.once('ready-to-show', () => {
-      mainWindow?.show();
+      if (mainWindow) {
+        mainWindow.show();
+        // Windows ignores thumbnail toolbar buttons added before the window has a
+        // taskbar button, and Electron then only ever updates (never re-adds) them.
+        thumbar = attachThumbar(mainWindow, baseUrl);
+      }
       splashWindow?.close();
       resolve();
     });
@@ -335,13 +347,12 @@ function createWindow(): Promise<void> {
   });
 
   mainWindow.on('closed', () => {
+    thumbar?.dispose();
+    thumbar = null;
     mainWindow = null;
   });
 
-  if (!apiBaseUrl) {
-    throw new Error('API base URL is not ready');
-  }
-  void mainWindow.loadURL(`${apiBaseUrl}/`);
+  void mainWindow.loadURL(`${baseUrl}/`);
   return shown;
 }
 

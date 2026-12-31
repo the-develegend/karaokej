@@ -102,4 +102,48 @@ describe('PlaybackService loop', () => {
     playback.setLoopQueue(false);
     expect(playback.get().loopQueue).toBe(false);
   });
+
+  it('restarts the current track when previous is pressed after three seconds', () => {
+    queue.add(trackA);
+    queue.add(trackB);
+    const items = queue.list();
+    setCurrent(db, items[1]!.id);
+    db.raw
+      .prepare(`UPDATE playback_state SET position_ms = ? WHERE id = 1`)
+      .run(4_000);
+
+    playback.previous();
+
+    const state = playback.get();
+    expect(state.currentQueueItemId).toBe(items[1]!.id);
+    expect(state.positionMs).toBe(0);
+    expect(state.seekSeq).toBeGreaterThan(0);
+  });
+
+  it('moves to the previous queue item when previous is pressed near the start', () => {
+    queue.add(trackA);
+    queue.add(trackB);
+    const items = queue.list();
+    setCurrent(db, items[1]!.id);
+
+    playback.previous();
+
+    const state = playback.get();
+    expect(state.currentQueueItemId).toBe(items[0]!.id);
+    expect(state.status).toBe('playing');
+  });
+
+  it('wraps to the last queue item when loop is on and previous leaves the first item', () => {
+    queue.add(trackA);
+    queue.add(trackB);
+    const items = queue.list();
+    setCurrent(db, items[0]!.id);
+    setLoop(db, true);
+
+    playback.previous();
+
+    const state = playback.get();
+    expect(state.currentQueueItemId).toBe(items[1]!.id);
+    expect(state.status).toBe('playing');
+  });
 });

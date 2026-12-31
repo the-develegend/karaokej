@@ -1,13 +1,13 @@
 {
   "name": "karaokej-desktop",
-  "version": "0.1.6",
+  "version": "0.1.11",
   "private": true,
   "description": "Karaokej Electron shell for Windows",
   "main": "dist/main.js",
   "author": "Karaokej",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "icons": "python3 build/generate-icons.py",
+    "icons": "python3 build/generate-icons.py && python3 build/generate-thumbar-icons.py",
     "pack": "electron-builder --win --x64"
   },
   "devDependencies": {
@@ -27,12 +27,17 @@
     },
     "files": [
       "dist/**/*",
-      "package.json"
+      "package.json",
+      "build/thumbar/**/*"
     ],
     "extraResources": [
       {
         "from": "build/icon.png",
         "to": "icon.png"
+      },
+      {
+        "from": "build/thumbar",
+        "to": "thumbar"
       },
       {
         "from": "../../dist/electron-app",
@@ -49,8 +54,8 @@
         ]
       },
       {
-        "from": "../../vendor/win/demucs-runtime.zip",
-        "to": "demucs-runtime.zip"
+        "from": "build/install-demucs.ps1",
+        "to": "install-demucs.ps1"
       }
     ],
     "icon": "build/icon.ico",
