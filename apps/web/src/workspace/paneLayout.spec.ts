@@ -4,6 +4,8 @@ import {
   MIN_EXPANDED_PX,
   RAIL_PX,
   applySplitterDrag,
+  applySplitterStep,
+  isSplitterDisabled,
   defaultLayout,
   displayedWidth,
   expandPane,
@@ -65,5 +67,46 @@ describe('paneLayout', () => {
 
   it('uses a rail width for collapsed panes', () => {
     expect(RAIL_PX).toBeLessThan(COLLAPSE_THRESHOLD_PX);
+  });
+
+  it('collapses a pane again after it was re-expanded', () => {
+    let layout = defaultLayout(2600);
+    for (let round = 0; round < 3; round += 1) {
+      const start = layout;
+      const distance = start.widths.nowPlaying - COLLAPSE_THRESHOLD_PX + 5;
+      for (let delta = 0; delta <= distance + 4; delta += 4) {
+        layout = applySplitterDrag(start, 2, delta, 2600);
+      }
+      expect(layout.collapsed.nowPlaying).toBe(true);
+      expect(layout.widths.nowPlaying).toBe(start.widths.nowPlaying);
+      layout = expandPane(layout, 'nowPlaying', 2600);
+      expect(layout.collapsed.nowPlaying).toBe(false);
+    }
+  });
+
+  it('keeps other panes fixed while holding at minimum width', () => {
+    const start = defaultLayout(1400);
+    const next = applySplitterDrag(start, 2, start.widths.nowPlaying - 140, 1400);
+    expect(next.widths.nowPlaying).toBe(MIN_EXPANDED_PX);
+    expect(next.widths.library).toBe(start.widths.library);
+    expect(next.widths.playlists).toBe(start.widths.playlists);
+  });
+
+  it('locks splitters next to a collapsed pane until it is expanded', () => {
+    const start = defaultLayout(1400);
+    const collapsed = applySplitterDrag(start, 2, 1000, 1400);
+    expect(isSplitterDisabled(collapsed, 2)).toBe(true);
+    expect(isSplitterDisabled(collapsed, 1)).toBe(false);
+    expect(applySplitterDrag(collapsed, 2, -300, 1400)).toBe(collapsed);
+    expect(applySplitterStep(collapsed, 2, -16, 1400)).toBe(collapsed);
+    expect(isSplitterDisabled(expandPane(collapsed, 'nowPlaying', 1400), 2)).toBe(false);
+  });
+
+  it('collapses with repeated keyboard steps', () => {
+    let layout = defaultLayout(1400);
+    for (let i = 0; i < 40; i += 1) {
+      layout = applySplitterStep(layout, 2, 16, 1400);
+    }
+    expect(layout.collapsed.nowPlaying).toBe(true);
   });
 });

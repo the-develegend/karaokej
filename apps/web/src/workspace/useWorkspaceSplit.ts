@@ -9,10 +9,12 @@ import {
 } from 'react';
 import {
   applySplitterDrag,
+  applySplitterStep,
   defaultLayout,
   expandPane,
   fitLayoutToWidth,
   gridTemplateColumns,
+  isSplitterDisabled,
   readStoredLayout,
   writeStoredLayout,
   type WorkspacePaneLayout,
@@ -32,7 +34,8 @@ export function useWorkspaceSplit(containerRef: RefObject<HTMLElement | null>) {
   layoutRef.current = layout;
   const dragRef = useRef<{
     splitterIndex: number;
-    lastX: number;
+    startX: number;
+    startLayout: WorkspacePaneLayout;
   } | null>(null);
   const stopDragRef = useRef<(() => void) | null>(null);
 
@@ -85,11 +88,16 @@ export function useWorkspaceSplit(containerRef: RefObject<HTMLElement | null>) {
 
   const onSplitterPointerDown = useCallback(
     (splitterIndex: number, event: ReactPointerEvent<HTMLDivElement>) => {
-      if (!enabled) {
+      if (!enabled || event.button !== 0 || isSplitterDisabled(layoutRef.current, splitterIndex)) {
         return;
       }
       event.preventDefault();
-      dragRef.current = { splitterIndex, lastX: event.clientX };
+      finishDrag();
+      dragRef.current = {
+        splitterIndex,
+        startX: event.clientX,
+        startLayout: layoutRef.current,
+      };
       const onMove = (moveEvent: PointerEvent) => {
         const drag = dragRef.current;
         if (!drag) {
@@ -99,13 +107,9 @@ export function useWorkspaceSplit(containerRef: RefObject<HTMLElement | null>) {
           finishDrag();
           return;
         }
-        const delta = moveEvent.clientX - drag.lastX;
-        if (delta === 0) {
-          return;
-        }
-        drag.lastX = moveEvent.clientX;
+        const delta = moveEvent.clientX - drag.startX;
         const next = applySplitterDrag(
-          layoutRef.current,
+          drag.startLayout,
           drag.splitterIndex,
           delta,
           containerWidth(),
@@ -113,6 +117,9 @@ export function useWorkspaceSplit(containerRef: RefObject<HTMLElement | null>) {
         layoutRef.current = next;
         persist(next);
         setLayout(next);
+        if (isSplitterDisabled(next, drag.splitterIndex)) {
+          finishDrag();
+        }
       };
       const onUp = () => finishDrag();
       const onVisibility = () => {
@@ -146,7 +153,7 @@ export function useWorkspaceSplit(containerRef: RefObject<HTMLElement | null>) {
 
   const onSplitterKeyDown = useCallback(
     (splitterIndex: number, event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (!enabled) {
+      if (!enabled || isSplitterDisabled(layoutRef.current, splitterIndex)) {
         return;
       }
       const step = event.shiftKey ? 48 : 16;
@@ -156,7 +163,7 @@ export function useWorkspaceSplit(containerRef: RefObject<HTMLElement | null>) {
         return;
       }
       event.preventDefault();
-      const next = applySplitterDrag(
+      const next = applySplitterStep(
         layoutRef.current,
         splitterIndex,
         delta,
@@ -171,12 +178,13 @@ export function useWorkspaceSplit(containerRef: RefObject<HTMLElement | null>) {
 
   const expand = useCallback(
     (pane: WorkspaceSplitPaneId) => {
+      finishDrag();
       const next = expandPane(layoutRef.current, pane, containerWidth());
       layoutRef.current = next;
       persist(next);
       setLayout(next);
     },
-    [containerWidth, persist],
+    [containerWidth, finishDrag, persist],
   );
 
   const resetView = useCallback(() => {
@@ -198,6 +206,7 @@ export function useWorkspaceSplit(containerRef: RefObject<HTMLElement | null>) {
     enabled,
     layout,
     columns: enabled ? gridTemplateColumns(layout) : undefined,
+    isSplitterDisabled: (index: number) => isSplitterDisabled(layout, index),
     onSplitterPointerDown,
     onSplitterPointerMove,
     onSplitterPointerUp,

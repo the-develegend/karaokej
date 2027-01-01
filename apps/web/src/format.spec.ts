@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  artistSearchSeparators,
+  artistSearchTerms,
   formatAccumulatedDuration,
   formatClockDuration,
   formatCompareDuration,
@@ -9,6 +11,40 @@ import {
   lyricDurationMatches,
   metadataDurationCompareState,
 } from './format';
+
+describe('artistSearchTerms', () => {
+  it('returns a single term when there is no ampersand', () => {
+    expect(artistSearchTerms('Wu-Tang Clan')).toEqual(['Wu-Tang Clan']);
+  });
+
+  it('splits on ampersand with optional spacing', () => {
+    expect(artistSearchTerms('Murs & 9th Wonder')).toEqual(['Murs', '9th Wonder']);
+    expect(artistSearchTerms('elusive&living legends')).toEqual([
+      'elusive',
+      'living legends',
+    ]);
+  });
+
+  it('keeps the full string when a side is empty', () => {
+    expect(artistSearchTerms('& Friends')).toEqual(['& Friends']);
+    expect(artistSearchTerms('Band &')).toEqual(['Band &']);
+    expect(artistSearchTerms(', Friends')).toEqual([', Friends']);
+    expect(artistSearchTerms('Band,')).toEqual(['Band,']);
+  });
+
+  it('splits on commas with optional spacing', () => {
+    expect(artistSearchTerms('Artist A, artist B')).toEqual(['Artist A', 'artist B']);
+    expect(artistSearchTerms('A,B , C')).toEqual(['A', 'B', 'C']);
+  });
+
+  it('keeps each separator when commas and ampersands are mixed', () => {
+    expect(artistSearchTerms('A, B & C')).toEqual(['A', 'B', 'C']);
+    expect(artistSearchSeparators('A, B & C')).toEqual([', ', ' & ']);
+    expect(artistSearchTerms('A, B, & C')).toEqual(['A', 'B', 'C']);
+    expect(artistSearchSeparators('A, B, & C')).toEqual([', ', ', & ']);
+    expect(artistSearchSeparators('Band,')).toEqual([]);
+  });
+});
 
 describe('formatTrackSubtitle', () => {
   it('shows artist and album with year in parentheses', () => {

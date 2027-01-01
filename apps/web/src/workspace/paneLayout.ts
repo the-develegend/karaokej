@@ -164,72 +164,71 @@ export function expandPane(
   return next;
 }
 
+/** A splitter is locked while either adjacent pane is collapsed. */
+export function isSplitterDisabled(
+  layout: WorkspacePaneLayout,
+  splitterIndex: number,
+): boolean {
+  const leftId = WORKSPACE_SPLIT_PANES[splitterIndex];
+  const rightId = WORKSPACE_SPLIT_PANES[splitterIndex + 1];
+  return !leftId || !rightId || layout.collapsed[leftId] || layout.collapsed[rightId];
+}
+
+/**
+ * Applies a drag of `deltaPx` relative to `layout`. Pointer drags must pass the
+ * layout at drag start and the total distance moved, so movement past
+ * MIN_EXPANDED_PX accumulates until it reaches COLLAPSE_THRESHOLD_PX.
+ */
 export function applySplitterDrag(
   layout: WorkspacePaneLayout,
   splitterIndex: number,
   deltaPx: number,
   containerWidth: number,
 ): WorkspacePaneLayout {
-  const leftId = WORKSPACE_SPLIT_PANES[splitterIndex];
-  const rightId = WORKSPACE_SPLIT_PANES[splitterIndex + 1];
-  if (!leftId || !rightId || deltaPx === 0) {
+  if (deltaPx === 0 || isSplitterDisabled(layout, splitterIndex)) {
     return layout;
   }
+  const leftId = WORKSPACE_SPLIT_PANES[splitterIndex];
+  const rightId = WORKSPACE_SPLIT_PANES[splitterIndex + 1];
 
   const next: WorkspacePaneLayout = {
     widths: { ...layout.widths },
     collapsed: { ...layout.collapsed },
   };
 
-  const leftDisplayed = displayedWidth(next, leftId);
-  const rightDisplayed = displayedWidth(next, rightId);
-  let nextLeft = leftDisplayed + deltaPx;
-  let nextRight = rightDisplayed - deltaPx;
+  const [growId, shrinkId] = deltaPx > 0 ? [leftId, rightId] : [rightId, leftId];
+  const total = layout.widths[leftId] + layout.widths[rightId];
+  const shrunk = layout.widths[shrinkId] - Math.abs(deltaPx);
 
-  if (next.collapsed[leftId] && nextLeft >= COLLAPSE_THRESHOLD_PX) {
-    next.collapsed[leftId] = false;
-    next.widths[leftId] = Math.max(MIN_EXPANDED_PX, next.widths[leftId] || MIN_EXPANDED_PX);
-    nextLeft = next.widths[leftId];
-    nextRight = leftDisplayed + rightDisplayed - nextLeft;
-  }
-  if (next.collapsed[rightId] && nextRight >= COLLAPSE_THRESHOLD_PX) {
-    next.collapsed[rightId] = false;
-    next.widths[rightId] = Math.max(MIN_EXPANDED_PX, next.widths[rightId] || MIN_EXPANDED_PX);
-    nextRight = next.widths[rightId];
-    nextLeft = leftDisplayed + rightDisplayed - nextRight;
-  }
-
-  if (!next.collapsed[leftId] && nextLeft < COLLAPSE_THRESHOLD_PX) {
-    if (expandedCount(next) > 1) {
-      next.collapsed[leftId] = true;
-      next.widths[leftId] = Math.max(MIN_EXPANDED_PX, layout.widths[leftId]);
-      nextLeft = RAIL_PX;
-      nextRight = leftDisplayed + rightDisplayed - nextLeft;
-    } else {
-      nextLeft = MIN_EXPANDED_PX;
-      nextRight = leftDisplayed + rightDisplayed - nextLeft;
-    }
-  }
-  if (!next.collapsed[rightId] && nextRight < COLLAPSE_THRESHOLD_PX) {
-    if (expandedCount(next) > 1) {
-      next.collapsed[rightId] = true;
-      next.widths[rightId] = Math.max(MIN_EXPANDED_PX, layout.widths[rightId]);
-      nextRight = RAIL_PX;
-      nextLeft = leftDisplayed + rightDisplayed - nextRight;
-    } else {
-      nextRight = MIN_EXPANDED_PX;
-      nextLeft = leftDisplayed + rightDisplayed - nextLeft;
-    }
-  }
-
-  if (!next.collapsed[leftId]) {
-    next.widths[leftId] = Math.max(MIN_EXPANDED_PX, Math.round(nextLeft));
-  }
-  if (!next.collapsed[rightId]) {
-    next.widths[rightId] = Math.max(MIN_EXPANDED_PX, Math.round(nextRight));
+  if (shrunk < COLLAPSE_THRESHOLD_PX) {
+    next.collapsed[shrinkId] = true;
+    next.widths[shrinkId] = Math.max(MIN_EXPANDED_PX, layout.widths[shrinkId]);
+    next.widths[growId] = total - RAIL_PX;
+  } else {
+    next.widths[shrinkId] = Math.max(MIN_EXPANDED_PX, Math.round(shrunk));
+    next.widths[growId] = total - next.widths[shrinkId];
   }
 
   return fitLayoutToWidth(next, containerWidth);
+}
+
+/** Keyboard steps are discrete, so shrinking a pane already at minimum width collapses it. */
+export function applySplitterStep(
+  layout: WorkspacePaneLayout,
+  splitterIndex: number,
+  deltaPx: number,
+  containerWidth: number,
+): WorkspacePaneLayout {
+  if (isSplitterDisabled(layout, splitterIndex)) {
+    return layout;
+  }
+  const shrinkId = WORKSPACE_SPLIT_PANES[deltaPx > 0 ? splitterIndex + 1 : splitterIndex];
+  const width = layout.widths[shrinkId];
+  const delta =
+    width <= MIN_EXPANDED_PX
+      ? Math.sign(deltaPx) * (width - COLLAPSE_THRESHOLD_PX + 1)
+      : deltaPx;
+  return applySplitterDrag(layout, splitterIndex, delta, containerWidth);
 }
 
 export function readStoredLayout(): WorkspacePaneLayout | null {

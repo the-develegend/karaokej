@@ -5,6 +5,10 @@ import { albumDragId } from '../dnd/dragIds';
 import { CoverArt } from './CoverArt';
 import { DraggableTrackRow } from './DraggableTrackRow';
 import { isInteractiveTrackTarget } from './TrackMain';
+import { ArtistSearchTerms } from './TrackSearchTerm';
+
+// Labels the API generates when an album has no single artist.
+const GENERATED_ARTIST_LABELS = new Set(['Various artists', 'Unknown artist']);
 
 interface AlbumExplorerSectionProps {
   album: AlbumDto;
@@ -64,6 +68,11 @@ export function AlbumExplorerSection({
     data: { kind: 'album', trackIds: albumTrackIds },
   });
 
+  const artistSearchable =
+    album.artist.trim() !== '' &&
+    (!GENERATED_ARTIST_LABELS.has(album.artist) ||
+      album.tracks.some((track) => track.artist?.trim() === album.artist));
+
   const yearSuffix = album.year != null ? ` (${album.year})` : '';
   const tracksId = `album-tracks-${encodeURIComponent(album.key)}`;
   const toggleLabel = `${expanded ? 'Collapse' : 'Expand'} ${album.title}`;
@@ -109,7 +118,16 @@ export function AlbumExplorerSection({
             {album.title}
             {yearSuffix}
           </h3>
-          <p className="album-explorer-artist">{album.artist}</p>
+          <p className="album-explorer-artist">
+            {artistSearchable ? (
+              <ArtistSearchTerms
+                artist={album.artist}
+                onApplySearchTerm={onApplySearchTerm}
+              />
+            ) : (
+              album.artist
+            )}
+          </p>
           <p className="album-explorer-count">
             {album.trackCount === 1 ? '1 track' : `${album.trackCount} tracks`}
           </p>

@@ -1,4 +1,5 @@
-import { KeyboardEvent, PointerEvent } from 'react';
+import { Fragment, KeyboardEvent, PointerEvent } from 'react';
+import { artistSearchSeparators, artistSearchTerms } from '../format';
 
 interface TrackSearchTermProps {
   term: string;
@@ -36,5 +37,30 @@ export function TrackSearchTerm({ term, onApplySearchTerm }: TrackSearchTermProp
     >
       {term}
     </span>
+  );
+}
+
+interface ArtistSearchTermsProps {
+  artist: string;
+  onApplySearchTerm: (term: string) => void;
+}
+
+export function ArtistSearchTerms({ artist, onApplySearchTerm }: ArtistSearchTermsProps) {
+  const terms = artistSearchTerms(artist);
+  if (terms.length === 1) {
+    return (
+      <TrackSearchTerm term={terms[0]!} onApplySearchTerm={onApplySearchTerm} />
+    );
+  }
+  const separators = artistSearchSeparators(artist);
+  return (
+    <>
+      {terms.map((term, index) => (
+        <Fragment key={`${index}-${term}`}>
+          {index > 0 ? separators[index - 1] : null}
+          <TrackSearchTerm term={term} onApplySearchTerm={onApplySearchTerm} />
+        </Fragment>
+      ))}
+    </>
   );
 }

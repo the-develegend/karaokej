@@ -132,6 +132,7 @@ export const LibraryPage = memo(function LibraryPage() {
   const [moviePage, setMoviePage] = useState(1);
   const [albums, setAlbums] = useState<AlbumDto[]>([]);
   const [albumTotal, setAlbumTotal] = useState(0);
+  const libraryScrollRef = useRef<HTMLDivElement>(null);
   const [scrollToAlbumKey, setScrollToAlbumKey] = useState<string | null>(null);
   const [expandedAlbumKeys, setExpandedAlbumKeys] = useState<Set<string>>(new Set());
   const [inputValue, setInputValue] = useState('');
@@ -1273,6 +1274,17 @@ export const LibraryPage = memo(function LibraryPage() {
         ? moviePage
         : page;
   const pages = Math.max(1, Math.ceil(explorerListTotal / limit));
+
+  const goToExplorerPage = (next: number) => {
+    if (explorerView === 'albums') {
+      persistAlbumPage(next);
+    } else if (explorerView === 'movies') {
+      setMoviePage(next);
+    } else {
+      setPage(next);
+    }
+    libraryScrollRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+  };
   const modalCopy =
     confirmModal.dismissId === MODAL_IDS.scanHelp
       ? {
@@ -1561,7 +1573,7 @@ export const LibraryPage = memo(function LibraryPage() {
             }
             onPlayPage={handlePlayExplorerPage}
           >
-            <div className="library-pane-scroll">
+            <div className="library-pane-scroll" ref={libraryScrollRef}>
               {explorerView === 'movies' ? (
                 movies.length === 0 && !query.trim() && filterCount === 0 ? (
                   <p className="empty">No movies match. Scan the library if it is empty.</p>
@@ -1727,13 +1739,7 @@ export const LibraryPage = memo(function LibraryPage() {
                 type="button"
                 className="icon-btn"
                 disabled={explorerListPage <= 1}
-                onClick={() =>
-                  explorerView === 'albums'
-                    ? persistAlbumPage(1)
-                    : explorerView === 'movies'
-                      ? setMoviePage(1)
-                      : setPage(1)
-                }
+                onClick={() => goToExplorerPage(1)}
                 title="First"
                 aria-label="First"
               >
@@ -1743,13 +1749,7 @@ export const LibraryPage = memo(function LibraryPage() {
                 type="button"
                 className="icon-btn"
                 disabled={explorerListPage <= 1}
-                onClick={() =>
-                  explorerView === 'albums'
-                    ? persistAlbumPage(Math.max(1, albumPage - 1))
-                    : explorerView === 'movies'
-                      ? setMoviePage((p) => p - 1)
-                      : setPage((p) => p - 1)
-                }
+                onClick={() => goToExplorerPage(Math.max(1, explorerListPage - 1))}
                 title="Previous"
                 aria-label="Previous"
               >
@@ -1761,16 +1761,7 @@ export const LibraryPage = memo(function LibraryPage() {
                   value={Math.min(explorerListPage, Math.max(pages, 1))}
                   disabled={pages <= 1}
                   aria-label={`Page ${explorerListPage} of ${pages}`}
-                  onChange={(event) => {
-                    const next = Number(event.target.value);
-                    if (explorerView === 'albums') {
-                      persistAlbumPage(next);
-                    } else if (explorerView === 'movies') {
-                      setMoviePage(next);
-                    } else {
-                      setPage(next);
-                    }
-                  }}
+                  onChange={(event) => goToExplorerPage(Number(event.target.value))}
                 >
                   {Array.from({ length: Math.max(pages, 1) }, (_, i) => i + 1).map((p) => (
                     <option key={p} value={p}>
@@ -1783,13 +1774,7 @@ export const LibraryPage = memo(function LibraryPage() {
                 type="button"
                 className="icon-btn"
                 disabled={explorerListPage >= pages}
-                onClick={() =>
-                  explorerView === 'albums'
-                    ? persistAlbumPage(Math.min(pages, albumPage + 1))
-                    : explorerView === 'movies'
-                      ? setMoviePage((p) => p + 1)
-                      : setPage((p) => p + 1)
-                }
+                onClick={() => goToExplorerPage(Math.min(pages, explorerListPage + 1))}
                 title="Next"
                 aria-label="Next"
               >
@@ -1799,13 +1784,7 @@ export const LibraryPage = memo(function LibraryPage() {
                 type="button"
                 className="icon-btn"
                 disabled={explorerListPage >= pages}
-                onClick={() =>
-                  explorerView === 'albums'
-                    ? persistAlbumPage(pages)
-                    : explorerView === 'movies'
-                      ? setMoviePage(pages)
-                      : setPage(pages)
-                }
+                onClick={() => goToExplorerPage(pages)}
                 title="Last"
                 aria-label="Last"
               >

@@ -1,7 +1,7 @@
 import { HTMLAttributes } from 'react';
 import { TrackDto } from '@karaokej/shared';
 import { trackSubtitleSegments } from '../format';
-import { TrackSearchTerm } from './TrackSearchTerm';
+import { ArtistSearchTerms, TrackSearchTerm } from './TrackSearchTerm';
 
 interface TrackMainProps extends HTMLAttributes<HTMLDivElement> {
   track: TrackDto;
@@ -39,9 +39,9 @@ export function TrackMain({
         {trackSubtitleSegments(track).map((segment, index) => {
           if (onApplySearchTerm && segment.kind === 'artist' && segment.searchable) {
             return (
-              <TrackSearchTerm
+              <ArtistSearchTerms
                 key={`artist-${index}`}
-                term={segment.text}
+                artist={segment.text}
                 onApplySearchTerm={onApplySearchTerm}
               />
             );

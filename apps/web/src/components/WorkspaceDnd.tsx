@@ -459,6 +459,7 @@ export function WorkspaceDnd({
           {split.enabled ? (
             <WorkspaceSplitter
               index={0}
+              disabled={split.isSplitterDisabled(0)}
               onPointerDown={split.onSplitterPointerDown}
               onPointerMove={split.onSplitterPointerMove}
               onPointerUp={split.onSplitterPointerUp}
@@ -494,6 +495,7 @@ export function WorkspaceDnd({
           {split.enabled ? (
             <WorkspaceSplitter
               index={1}
+              disabled={split.isSplitterDisabled(1)}
               onPointerDown={split.onSplitterPointerDown}
               onPointerMove={split.onSplitterPointerMove}
               onPointerUp={split.onSplitterPointerUp}
@@ -527,6 +529,7 @@ export function WorkspaceDnd({
           {split.enabled ? (
             <WorkspaceSplitter
               index={2}
+              disabled={split.isSplitterDisabled(2)}
               onPointerDown={split.onSplitterPointerDown}
               onPointerMove={split.onSplitterPointerMove}
               onPointerUp={split.onSplitterPointerUp}

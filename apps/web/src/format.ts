@@ -101,6 +101,27 @@ export function formatMovieLanguage(
   return trimmed.toUpperCase();
 }
 
+const ARTIST_SEPARATOR = /,\s*&|[&,]/g;
+
+/** Split collaborative artist names on "&" and "," for separate search links. */
+export function artistSearchTerms(artist: string): string[] {
+  const parts = artist.split(ARTIST_SEPARATOR).map((part) => part.trim());
+  if (parts.some((part) => part === '') || parts.length <= 1) {
+    return [artist];
+  }
+  return parts;
+}
+
+/** Display separators between the terms returned by `artistSearchTerms`. */
+export function artistSearchSeparators(artist: string): string[] {
+  if (artistSearchTerms(artist).length <= 1) {
+    return [];
+  }
+  return (artist.match(ARTIST_SEPARATOR) ?? []).map((sep) =>
+    sep === ',' ? ', ' : sep === '&' ? ' & ' : ', & ',
+  );
+}
+
 function appendSeparator(segments: TrackSubtitleSegment[]): void {
   if (segments.length > 0) {
     segments.push({ kind: 'separator', text: SUBTITLE_SEPARATOR });
