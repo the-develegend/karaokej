@@ -1,4 +1,4 @@
-import type { TrackDto } from '@karaokej/shared';
+import type { TrackDto, VideoPlaybackMode } from '@karaokej/shared';
 
 /** Detect a native media-element loop wrap from a backward time jump near the ends. */
 export function didMediaLoopWrap(input: {
@@ -40,11 +40,15 @@ export function shouldUseNativeTrackLoop(input: {
   loopTrack: boolean;
   mediaKind?: string | null;
   partCount?: number | null;
+  playbackMode?: VideoPlaybackMode | null;
 }): boolean {
   if (!input.loopTrack) {
     return false;
   }
   if (input.mediaKind === 'movie' && (input.partCount ?? 1) > 1) {
+    return false;
+  }
+  if (input.mediaKind === 'movie' && input.playbackMode === 'transcode') {
     return false;
   }
   return true;

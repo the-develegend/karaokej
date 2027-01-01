@@ -70,8 +70,28 @@ describe('shouldUseNativeTrackLoop', () => {
         loopTrack: true,
         mediaKind: 'movie',
         partCount: 1,
+        playbackMode: 'direct',
       }),
     ).toBe(true);
+    expect(
+      shouldUseNativeTrackLoop({
+        loopTrack: true,
+        mediaKind: 'movie',
+        partCount: 1,
+        playbackMode: 'remux',
+      }),
+    ).toBe(true);
+  });
+
+  it('does not use native looping for transcoded single-file movies', () => {
+    expect(
+      shouldUseNativeTrackLoop({
+        loopTrack: true,
+        mediaKind: 'movie',
+        partCount: 1,
+        playbackMode: 'transcode',
+      }),
+    ).toBe(false);
   });
 
   it('detects buffer loop wraps inside the trim region', () => {

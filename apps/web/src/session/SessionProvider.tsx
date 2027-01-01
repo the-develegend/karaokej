@@ -506,6 +506,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [currentTrack?.id, currentTrack?.lyricStatus, currentTrack?.lyricCheckedAt]);
 
+  const showSeekTarget = useCallback(
+    (targetMs: number) => {
+      // A frame queued by the last timeupdate would repaint the old position.
+      if (positionRaf.current != null) {
+        cancelAnimationFrame(positionRaf.current);
+        positionRaf.current = null;
+      }
+      setPositionMs(targetMs);
+    },
+    [setPositionMs],
+  );
+
   const applyPlayback = useCallback(async () => {
     const generation = ++applyGenerationRef.current;
     const primary = getPrimary();
@@ -615,9 +627,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         lastAppliedSrc.current = nextSrc;
         lastSeekSeq.current = state.playback.seekSeq;
         movieStartMsRef.current = mode === 'transcode' ? startMs : 0;
+        lastMediaTimeSec.current = 0;
         applyingRemote.current = true;
         video.src = nextSrc;
         video.load();
+        if (mode === 'transcode') {
+          showSeekTarget(startMs);
+        }
       } else if (streamChanged) {
         lastMovieStreamEpochRef.current = movieStreamEpochRef.current;
       }
@@ -637,6 +653,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           (streamChanged && !identityChanged && !seekChanged
             ? livePositionMs
             : state.playback.positionMs) / 1000;
+        showSeekTarget(seekTo * 1000);
         const applySeek = () => {
           try {
             video.currentTime = seekTo;
@@ -656,9 +673,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         loopTrack: state.playback.loopTrack,
         mediaKind: currentTrack.mediaKind,
         partCount: currentTrack.partCount,
+        playbackMode: mode,
       });
       video.loop = nativeLoop;
       video.preload = nativeLoop ? 'auto' : 'metadata';
+      const finishMovieApply = () => {
+        applyingRemote.current = false;
+      };
+      if (shouldReload) {
+        video.addEventListener('loadeddata', finishMovieApply, { once: true });
+        video.addEventListener('error', finishMovieApply, { once: true });
+      } else {
+        finishMovieApply();
+      }
       if (state.playback.status === 'playing') {
         try {
           await video.play();
@@ -668,7 +695,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       } else {
         video.pause();
       }
-      applyingRemote.current = false;
       setPositionMs(
         (mode === 'transcode' ? movieStartMsRef.current : 0) +
           video.currentTime * 1000,
@@ -749,6 +775,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       lastTrackId.current = currentTrack.id;
       lastAppliedSrc.current = nextSrc;
       applyingRemote.current = true;
+      lastMediaTimeSec.current = 0;
       if (trackChanged) {
         liveAudioDurationMsRef.current = 0;
         setLiveAudioDurationMs(0);
@@ -760,7 +787,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (trackChanged || seekChanged) {
       lastSeekSeq.current = state.playback.seekSeq;
       applyingRemote.current = true;
-      setPositionMs(state.playback.positionMs);
+      showSeekTarget(state.playback.positionMs);
     }
 
     const needsSeek = trackChanged || seekChanged;
@@ -905,6 +932,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     state.playback.status,
     state.playback.volume,
     movieStreamEpoch,
+    showSeekTarget,
     swapPrimaryIncoming,
   ]);
 
@@ -1097,6 +1125,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           loopTrack: stateRef.current.playback.loopTrack,
           mediaKind: stateRef.current.playback.currentTrack?.mediaKind,
           partCount: stateRef.current.playback.currentTrack?.partCount,
+          playbackMode: isMovieTrack(stateRef.current.playback.currentTrack)
+            ? movieModeRef.current
+            : null,
         }) &&
         didMediaLoopWrap({
           previousTimeSec: lastMediaTimeSec.current,
@@ -1132,6 +1163,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!isPlayer || !isPrimaryEvent(event)) {
         return;
       }
+      if (applyingRemote.current) {
+        return;
+      }
       if (crossfadeRef.current?.active) {
         pendingPromoteRef.current = true;
       }
@@ -1144,6 +1178,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           loopTrack: session.playback.loopTrack,
           mediaKind: session.playback.currentTrack?.mediaKind,
           partCount: session.playback.currentTrack?.partCount,
+          playbackMode: isMovieTrack(session.playback.currentTrack)
+            ? movieModeRef.current
+            : null,
         })
       ) {
         // Fallback if the element still fires ended instead of wrapping itself.

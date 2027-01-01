@@ -10,14 +10,14 @@ export function seekBarMaxMs({
   liveAudioDurationMs,
   positionMs,
 }: Omit<SeekBarState, 'scrub'>): number {
-  return Math.max(trackDurationMs, liveAudioDurationMs, positionMs, 1);
+  return Math.ceil(Math.max(trackDurationMs, liveAudioDurationMs, positionMs, 1));
 }
 
 export function seekBarDisplayedMs({
   scrub,
   positionMs,
 }: Pick<SeekBarState, 'scrub' | 'positionMs'>): number {
-  return scrub ?? positionMs;
+  return Math.round(scrub ?? positionMs);
 }
 
 export function seekBarDurationLabelMs({

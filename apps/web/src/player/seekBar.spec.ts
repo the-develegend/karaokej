@@ -46,6 +46,33 @@ describe('seekBarDisplayedMs', () => {
   it('does not cap position at metadata duration', () => {
     expect(seekBarDisplayedMs({ scrub: null, positionMs: 200_000 })).toBe(200_000);
   });
+
+  it('rounds fractional playback positions for the range input', () => {
+    expect(seekBarDisplayedMs({ scrub: null, positionMs: 3794.123 })).toBe(3794);
+    expect(seekBarDisplayedMs({ scrub: 2700000.4, positionMs: 50_000 })).toBe(2700000);
+  });
+});
+
+describe('seekBarMaxMs rounding', () => {
+  it('returns a whole number when inputs are fractional', () => {
+    expect(
+      seekBarMaxMs({
+        trackDurationMs: 187_000.9,
+        liveAudioDurationMs: 0,
+        positionMs: 50_000.1,
+      }),
+    ).toBe(187_001);
+  });
+
+  it('keeps displayed position within max after rounding', () => {
+    const max = seekBarMaxMs({
+      trackDurationMs: 5671633,
+      liveAudioDurationMs: 0,
+      positionMs: 3794.123,
+    });
+    const displayed = seekBarDisplayedMs({ scrub: null, positionMs: 3794.123 });
+    expect(displayed).toBeLessThanOrEqual(max);
+  });
 });
 
 describe('seekBarDurationLabelMs', () => {

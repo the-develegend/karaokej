@@ -122,8 +122,12 @@ export function PlayerBar({
   const loopTrackLabel = loopTrack ? 'Loop track on' : 'Loop track off';
 
   const commitSeek = (value: number) => {
-    setScrub(null);
-    void api.seek(value);
+    // Hold the target until seekSeq confirms it, so the bar does not fall back
+    // to the old position while the request is in flight.
+    setScrub(value);
+    api.seek(value).catch(() => {
+      setScrub((current) => (current === value ? null : current));
+    });
   };
 
   const handleShuffle = () => {
