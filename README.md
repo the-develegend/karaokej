@@ -5,6 +5,7 @@ Self-hosted karaoke for your local network. A NestJS API indexes a music folder;
 ## Features
 
 - Scan one or more music libraries into a local SQLite catalogue
+- Scan a movies folder (default `/mnt/b`) and play video in the browser
 - Search, queue, and play tracks from any device on the LAN
 - Fetch missing `.lrc` lyrics from LRCLIB and keep them next to the audio files
 - Large-type karaoke display at `/karaoke`
@@ -21,7 +22,17 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`, add your music folders on **Settings**, apply **Apply / Rebase** when you change them, then scan the library.
+Open `http://localhost:5173`, add your music folders on **Settings**, apply **Apply / Rebase** when you change them, then scan the library. Movies default to `/mnt/b`; change that path on Settings if needed.
+
+On WSL, mount the Windows Audio and Movies shares with the boot scripts in `scripts/`:
+
+```bash
+sudo install -m 755 scripts/mount-windows-audio.sh /usr/local/sbin/mount-windows-audio.sh
+sudo install -m 755 scripts/mount-windows-movies.sh /usr/local/sbin/mount-windows-movies.sh
+sudo install -m 755 scripts/mount-windows-shares.sh /usr/local/sbin/mount-windows-shares.sh
+```
+
+Set `/etc/wsl.conf` `[boot] command` to `/usr/local/sbin/mount-windows-shares.sh`. Do not add an fstab line for the mapped `B:` drive; mapped drives are often missing at WSL start.
 
 Optionally fetch lyrics, search and queue tracks, and open `/karaoke` for the singer display.
 

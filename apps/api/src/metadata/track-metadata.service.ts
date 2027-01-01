@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { stat } from 'node:fs/promises';
 import { access, constants } from 'node:fs/promises';
-import { TrackDto } from '@karaokej/shared';
+import { isAudioFormat, TrackDto } from '@karaokej/shared';
 import { AppConfigService } from '../config/app-config.service';
 import { DbService } from '../db/db.service';
 import type { TrackRow } from '../db/types';
@@ -59,6 +59,9 @@ export class TrackMetadataService {
     if (!track) {
       throw new NotFoundException('Track not found');
     }
+    if (track.media_kind === 'movie' || !isAudioFormat(track.format)) {
+      throw new BadRequestException('Metadata editing is only available for songs');
+    }
     const absolute = this.config.resolveUnderLibrary(track.relative_path);
     if (!absolute) {
       throw new BadRequestException('Track path is outside the music library');
@@ -87,6 +90,9 @@ export class TrackMetadataService {
     const track = this.library.getTrack(trackId);
     if (!track) {
       throw new NotFoundException('Track not found');
+    }
+    if (track.media_kind === 'movie' || !isAudioFormat(track.format)) {
+      throw new BadRequestException('Metadata editing is only available for songs');
     }
     const absolute = this.config.resolveUnderLibrary(track.relative_path);
     if (!absolute) {
@@ -124,6 +130,9 @@ export class TrackMetadataService {
     const current = editableFromParsed(fileRead.metadata);
     const fileChanged = !metadataEquals(current, desired);
 
+    if (!isAudioFormat(track.format)) {
+      throw new BadRequestException('Metadata editing is only available for songs');
+    }
     if (fileChanged) {
       await writeMetadataToFile(absolute, track.format, desired);
     }

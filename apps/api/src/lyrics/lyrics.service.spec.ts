@@ -7,6 +7,7 @@ import { createMockSeparation } from '../test/mock-separation';
 import {
   createMockLibraryConfig,
   createMockLibrarySettings,
+  createMockMovieScan,
 } from '../test/mock-library-deps';
 import { createTestDb, insertTrack, TestDbService } from '../test/test-db';
 
@@ -41,6 +42,7 @@ describe('LyricsService', () => {
       session,
       createMockSeparation(),
       createMockLibrarySettings() as never,
+      createMockMovieScan() as never,
     );
     lyrics = new LyricsService(
       db as never,

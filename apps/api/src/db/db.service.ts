@@ -84,6 +84,25 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
     if (!names.has('mood_extra')) {
       this.db.exec(`ALTER TABLE tracks ADD COLUMN mood_extra TEXT`);
     }
+    if (!names.has('media_kind')) {
+      this.db.exec(
+        `ALTER TABLE tracks ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'audio'`,
+      );
+    }
+    this.db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_tracks_media_kind ON tracks(media_kind)`,
+    );
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS movie_parts (
+        track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        part_index INTEGER NOT NULL,
+        relative_path TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        mtime_ms INTEGER NOT NULL,
+        duration_ms INTEGER,
+        PRIMARY KEY (track_id, part_index)
+      )
+    `);
     const playbackColumns = this.db
       .prepare(`PRAGMA table_info(playback_state)`)
       .all() as Array<{ name: string }>;
@@ -91,6 +110,11 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
     if (!playbackNames.has('loop_queue')) {
       this.db.exec(
         `ALTER TABLE playback_state ADD COLUMN loop_queue INTEGER NOT NULL DEFAULT 0`,
+      );
+    }
+    if (!playbackNames.has('part_index')) {
+      this.db.exec(
+        `ALTER TABLE playback_state ADD COLUMN part_index INTEGER NOT NULL DEFAULT 0`,
       );
     }
     this.db.exec(`

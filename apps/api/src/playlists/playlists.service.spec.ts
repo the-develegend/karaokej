@@ -8,6 +8,7 @@ import { createMockSeparation } from '../test/mock-separation';
 import {
   createMockLibraryConfig,
   createMockLibrarySettings,
+  createMockMovieScan,
 } from '../test/mock-library-deps';
 import { createTestDb, insertTrack, TestDbService } from '../test/test-db';
 
@@ -32,6 +33,7 @@ describe('PlaylistsService', () => {
       session,
       createMockSeparation(),
       createMockLibrarySettings() as never,
+      createMockMovieScan() as never,
     );
     trackA = insertTrack(db, {
       relativePath: 'a/song-a.mp3',
@@ -365,5 +367,22 @@ describe('PlaylistsService', () => {
     const detail = playlists.get(playlist.id);
     expect(detail.items[0]!.track.id).toBe(trackA);
     expect(detail.items[0]!.track.relativePath).toBe('new-root/song-a.mp3');
+  });
+
+  it('stores a song and a movie in the same playlist', () => {
+    const movieId = insertTrack(db, {
+      relativePath: 'movie/Alien (1979)',
+      title: 'Alien',
+      format: 'mp4',
+      mediaKind: 'movie',
+    });
+    const playlist = playlists.create({ name: 'Mixed' });
+    playlists.addItems(playlist.id, [trackA, movieId]);
+    const detail = playlists.get(playlist.id);
+    expect(detail.items.map((item) => item.track.id)).toEqual([trackA, movieId]);
+    expect(detail.items.map((item) => item.track.mediaKind)).toEqual([
+      'audio',
+      'movie',
+    ]);
   });
 });

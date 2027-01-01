@@ -53,6 +53,7 @@ describe('SettingsService', () => {
       demucsPath: '',
       libraryPaths: [],
       mainLibraryPath: null,
+      movieLibraryPath: '/mnt/b',
     });
   });
 

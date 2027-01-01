@@ -91,8 +91,26 @@ export function trackSubtitleSegments(track: {
   album: string | null;
   year: number | null;
   genres: string[];
+  mediaKind?: string;
 }): TrackSubtitleSegment[] {
   const segments: TrackSubtitleSegment[] = [];
+
+  if (track.mediaKind === 'movie') {
+    if (track.year != null) {
+      segments.push({ kind: 'year', text: String(track.year) });
+    }
+    if (track.genres.length > 0) {
+      appendSeparator(segments);
+      const shown = track.genres.slice(0, 3);
+      let genreText = shown.join(', ');
+      const remaining = track.genres.length - shown.length;
+      if (remaining > 0) {
+        genreText += ` +${remaining}`;
+      }
+      segments.push({ kind: 'genres', text: genreText });
+    }
+    return segments;
+  }
 
   segments.push({
     kind: 'artist',
@@ -130,6 +148,7 @@ export function formatTrackSubtitle(track: {
   album: string | null;
   year: number | null;
   genres: string[];
+  mediaKind?: string;
 }): string {
   return trackSubtitleSegments(track)
     .map((segment) => segment.text)

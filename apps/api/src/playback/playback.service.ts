@@ -153,7 +153,43 @@ export class PlaybackService {
       this.queue.remove(row.current_queue_item_id);
       return this.get();
     }
+    if (row.current_queue_item_id && this.advanceMoviePart(row.current_queue_item_id)) {
+      this.session.broadcast();
+      return this.get();
+    }
     return this.skip();
+  }
+
+  private advanceMoviePart(queueItemId: number): boolean {
+    const joined = this.db.raw
+      .prepare(
+        `SELECT t.id AS track_id, t.media_kind, p.part_index
+         FROM queue_items q
+         JOIN tracks t ON t.id = q.track_id
+         JOIN playback_state p ON p.id = 1
+         WHERE q.id = ?`,
+      )
+      .get(queueItemId) as
+      | { track_id: number; media_kind: string | null; part_index: number }
+      | undefined;
+    if (!joined || joined.media_kind !== 'movie') {
+      return false;
+    }
+    const count = this.db.raw
+      .prepare(`SELECT COUNT(*) AS n FROM movie_parts WHERE track_id = ?`)
+      .get(joined.track_id) as { n: number };
+    const nextPart = (joined.part_index ?? 0) + 1;
+    if (nextPart >= count.n) {
+      return false;
+    }
+    this.db.raw
+      .prepare(
+        `UPDATE playback_state
+         SET part_index = ?, position_ms = 0, seek_seq = seek_seq + 1, status = 'playing', updated_at = ?
+         WHERE id = 1`,
+      )
+      .run(nextPart, Date.now());
+    return true;
   }
 
   playQueueItem(queueItemId: number): PlaybackStateDto {
@@ -232,7 +268,7 @@ export class PlaybackService {
     this.db.raw
       .prepare(
         `UPDATE playback_state
-         SET current_queue_item_id = ?, status = ?, position_ms = 0, seek_seq = seek_seq + 1, updated_at = ?
+         SET current_queue_item_id = ?, status = ?, position_ms = 0, part_index = 0, seek_seq = seek_seq + 1, updated_at = ?
          WHERE id = 1`,
       )
       .run(queueItemId, status, Date.now());

@@ -21,6 +21,7 @@ import { TrackMetadataService } from '../metadata/track-metadata.service';
 import { TrackMoveService } from '../library/track-move.service';
 import { SeparationService } from '../karaoke/separation.service';
 import { StreamService } from '../stream/stream.service';
+import { VideoStreamService } from '../movies/video-stream.service';
 import { NotFoundException } from '@nestjs/common';
 import { ArtistBioService } from '../artist-bio/artist-bio.service';
 import {
@@ -60,6 +61,7 @@ export class TracksController {
     private readonly separation: SeparationService,
     private readonly artistBio: ArtistBioService,
     private readonly tags: TagsService,
+    private readonly videoStream: VideoStreamService,
   ) {}
 
   @Get()
@@ -72,6 +74,7 @@ export class TracksController {
     @Query('tags') tags?: string | string[],
     @Query('orderedIds') orderedIds?: string,
     @Query('sort') sort?: string,
+    @Query('mediaKind') mediaKind?: string,
   ) {
     const parsed =
       minRating == null || minRating === '' ? undefined : Number(minRating);
@@ -98,6 +101,7 @@ export class TracksController {
       dedupe,
       tagKeys,
       librarySort,
+      mediaKind === 'movie' ? 'movie' : 'audio',
     );
   }
 
@@ -121,6 +125,31 @@ export class TracksController {
     @Res() res: Response,
   ) {
     this.stream.stream(id, req, res);
+  }
+
+  @Get(':id/playback')
+  playbackInfo(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('part') part?: string,
+  ) {
+    return this.videoStream.playbackInfo(id, Number(part) || 0);
+  }
+
+  @Get(':id/media')
+  media(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('part') part: string | undefined,
+    @Query('startMs') startMs: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    return this.videoStream.streamMovie(
+      id,
+      Number(part) || 0,
+      Number(startMs) || 0,
+      req,
+      res,
+    );
   }
 
   @Get(':id/karaoke-stem')

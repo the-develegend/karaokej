@@ -117,6 +117,7 @@ export class SessionService implements OnModuleDestroy {
       playerClientId: row.player_client_id,
       seekSeq: row.seek_seq,
       loopQueue: Boolean(row.loop_queue),
+      partIndex: row.part_index ?? 0,
     };
   }
 
@@ -130,7 +131,7 @@ export class SessionService implements OnModuleDestroy {
            t.id, t.relative_path, t.format, t.size_bytes, t.mtime_ms,
            t.title, t.artist, t.album, t.album_artist, t.track_no, t.duration_ms,
            t.lyric_status, t.lyric_source, t.lyric_checked_at, t.lrclib_id,
-           t.fingerprint, t.rating, t.year, t.genres, t.cover_group,
+           t.fingerprint, t.rating, t.year, t.genres, t.cover_group, t.media_kind,
            t.created_at, t.updated_at
          FROM queue_items q
          JOIN tracks t ON t.id = q.track_id

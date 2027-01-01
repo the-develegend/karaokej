@@ -9,6 +9,7 @@ import { createMockSeparation } from '../test/mock-separation';
 import {
   createMockLibraryConfig,
   createMockLibrarySettings,
+  createMockMovieScan,
 } from '../test/mock-library-deps';
 import { createTestDb, insertTrack, TestDbService } from '../test/test-db';
 import { coverGroupKey } from '../covers/cover-group-key';
@@ -48,6 +49,7 @@ describe('LibraryService.search', () => {
       createMockSession(db),
       createMockSeparation(),
       createMockLibrarySettings() as never,
+      createMockMovieScan() as never,
     );
   });
 
@@ -330,6 +332,36 @@ describe('LibraryService.search', () => {
     expect(page.items.map((track) => track.title)).toEqual(['One', 'Two']);
     expect(page.items[1]!.format).toBe('opus');
   });
+
+  it('keeps movies out of the default song search and lists them separately', () => {
+    insertTrack(db, {
+      relativePath: 'a/song.mp3',
+      title: 'Alien Song',
+      artist: 'Artist',
+    });
+    insertTrack(db, {
+      relativePath: 'movie/Alien (1979)',
+      title: 'Alien',
+      format: 'mkv',
+      mediaKind: 'movie',
+    });
+
+    const songs = library.search('Alien', 1, 50, undefined, false);
+    expect(songs.items.map((track) => track.title)).toEqual(['Alien Song']);
+
+    const movies = library.search(
+      'Alien',
+      1,
+      50,
+      undefined,
+      false,
+      [],
+      'relevance',
+      'movie',
+    );
+    expect(movies.items.map((track) => track.title)).toEqual(['Alien']);
+    expect(movies.items[0]!.mediaKind).toBe('movie');
+  });
 });
 
 describe('LibraryService scan job recovery', () => {
@@ -354,6 +386,7 @@ describe('LibraryService scan job recovery', () => {
       createMockSession(db),
       createMockSeparation(),
       createMockLibrarySettings() as never,
+      createMockMovieScan() as never,
     );
     db.raw
       .prepare(
@@ -413,6 +446,7 @@ describe('LibraryService.getRandomArtist', () => {
       createMockSession(db),
       createMockSeparation(),
       createMockLibrarySettings() as never,
+      createMockMovieScan() as never,
     );
   });
 
@@ -503,6 +537,7 @@ describe('LibraryService.deleteTrackFile', () => {
       createMockSession(db),
       createMockSeparation(),
       createMockLibrarySettings() as never,
+      createMockMovieScan() as never,
     );
   });
 
@@ -622,6 +657,7 @@ describe('LibraryService.search tags', () => {
       createMockSession(db),
       createMockSeparation(),
       createMockLibrarySettings() as never,
+      createMockMovieScan() as never,
     );
     const now = Date.now();
     db.raw

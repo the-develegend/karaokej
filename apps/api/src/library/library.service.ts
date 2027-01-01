@@ -15,6 +15,8 @@ import {
   LibraryRebaseResultDto,
   LibraryScanBodyDto,
   LibraryStatusDto,
+  MediaKind,
+  parseScanMediaKinds,
   RandomArtistDto,
   ScanIssueDto,
   AlbumLocateDto,
@@ -95,6 +97,7 @@ import { resolveReliableDurationMs } from './probe-duration';
 import { upsertPathTrack, upsertTagsTrack } from './scan-track-upsert';
 import { loadManagedTagNames } from '../tags/tag-cache';
 import { SettingsService } from '../settings/settings.service';
+import { MovieScanService } from '../movies/movie-scan.service';
 import {
   normalizeLayoutYear,
   trimMetadata,
@@ -109,7 +112,8 @@ const LIBRARY_SCAN_ROOT_KEY = 'library_scan_root';
 const TRACK_SELECT_COLUMNS = `
   id, relative_path, format, size_bytes, mtime_ms, title, artist, album, album_artist,
   track_no, duration_ms, lyric_status, lyric_source, lyric_checked_at, lrclib_id,
-  fingerprint, rating, year, genres, metadata_status, cover_group, available, created_at, updated_at
+  fingerprint, rating, year, genres, metadata_status, cover_group, musicbrainz_artist_id,
+  available, media_kind, created_at, updated_at
 `;
 
 const DEDUPE_PARTITION = `
@@ -168,6 +172,7 @@ export class LibraryService implements OnModuleInit {
     private readonly session: SessionService,
     private readonly separation: SeparationService,
     private readonly settings: SettingsService,
+    private readonly movieScan: MovieScanService,
   ) {}
 
   onModuleInit(): void {
@@ -339,20 +344,33 @@ export class LibraryService implements OnModuleInit {
         resolveStemStatusForTrack(row, stemByTrackId.get(row.id)),
         coverInfoForTrack(coverByGroup, row),
         tagsByTrack.get(row.id) ?? [],
-        classifyLibraryPlacement({
-          cataloguePath: row.relative_path,
-          title: row.title,
-          artist: row.artist,
-          albumArtist: row.album_artist,
-          album: row.album,
-          year: row.year,
-          trackNo: row.track_no,
-          format: row.format,
-          layout,
-          mainRoot,
-        }),
+        row.media_kind === 'movie'
+          ? 'organized'
+          : classifyLibraryPlacement({
+              cataloguePath: row.relative_path,
+              title: row.title,
+              artist: row.artist,
+              albumArtist: row.album_artist,
+              album: row.album,
+              year: row.year,
+              trackNo: row.track_no,
+              format: row.format,
+              layout,
+              mainRoot,
+            }),
+        this.partCountFor(row),
       ),
     );
+  }
+
+  private partCountFor(row: TrackRow): number {
+    if (row.media_kind !== 'movie') {
+      return 1;
+    }
+    const count = this.db.raw
+      .prepare(`SELECT COUNT(*) AS n FROM movie_parts WHERE track_id = ?`)
+      .get(row.id) as { n: number };
+    return Math.max(1, count.n);
   }
 
   getRandomArtist(exclude?: string): RandomArtistDto {
@@ -392,7 +410,12 @@ export class LibraryService implements OnModuleInit {
     if (!track) {
       throw new NotFoundException('Track not found');
     }
-    const absolute = this.config.resolveUnderLibrary(track.relative_path);
+    const absolute =
+      track.media_kind === 'movie'
+        ? this.movieScan.movieRoot()
+          ? `${this.movieScan.movieRoot()}/${track.relative_path.replace(/^movie\//, '')}`
+          : null
+        : this.config.resolveUnderLibrary(track.relative_path);
     if (!absolute) {
       throw new BadRequestException('Track path is unavailable');
     }
@@ -622,6 +645,7 @@ export class LibraryService implements OnModuleInit {
     hideDuplicates = false,
     tagKeys: string[] = [],
     sort: LibrarySort = 'relevance',
+    mediaKind: MediaKind = 'audio',
   ): TrackPageDto {
     const safePage = Math.max(1, page);
     const safeLimit = Math.min(100, Math.max(1, limit));
@@ -630,7 +654,7 @@ export class LibraryService implements OnModuleInit {
     const rating = this.normalizeMinRating(minRating);
     const ratingSql = rating == null ? '' : ' AND rating >= ?';
     const ratingParams = rating == null ? [] : [rating];
-    const availableSql = ' AND available = 1';
+    const availableSql = ` AND available = 1 AND COALESCE(media_kind, 'audio') = '${mediaKind}'`;
     const tagsFor = (idExpr: string) => this.tagFilterSql(idExpr, tagKeys);
 
     if (!query) {
@@ -672,7 +696,7 @@ export class LibraryService implements OnModuleInit {
     let rows: TrackRow[] = [];
     try {
       const tags = tagsFor('t.id');
-      const ftsWhere = `tracks_fts MATCH ? AND t.available = 1${ratingSql}${tags.sql}`;
+      const ftsWhere = `tracks_fts MATCH ? AND t.available = 1 AND COALESCE(t.media_kind, 'audio') = '${mediaKind}'${ratingSql}${tags.sql}`;
       const ftsOrder = trackOrderSql(sort, {
         hasQuery: true,
         fts: true,
@@ -709,7 +733,7 @@ export class LibraryService implements OnModuleInit {
       this.logger.warn(`FTS query failed, falling back to LIKE: ${err}`);
       const like = `%${query.replaceAll('%', '\\%')}%`;
       const tags = tagsFor('id');
-      const likeWhere = `(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\') AND available = 1${ratingSql}${tags.sql}`;
+      const likeWhere = `(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\') AND available = 1 AND COALESCE(media_kind, 'audio') = '${mediaKind}'${ratingSql}${tags.sql}`;
       const likeOrder = trackOrderSql(sort, {
         hasQuery: true,
         fts: false,
@@ -838,7 +862,7 @@ export class LibraryService implements OnModuleInit {
     const rating = this.normalizeMinRating(minRating);
     const ratingSql = rating == null ? '' : ' AND rating >= ?';
     const ratingParams = rating == null ? [] : [rating];
-    const availableSql = ' AND available = 1';
+    const availableSql = ` AND available = 1 AND COALESCE(media_kind, 'audio') = 'audio'`;
     const tagsFor = (idExpr: string) => this.tagFilterSql(idExpr, tagKeys);
 
     if (!query) {
@@ -870,7 +894,7 @@ export class LibraryService implements OnModuleInit {
     const match = this.toFtsQuery(query);
     try {
       const tags = tagsFor('t.id');
-      const ftsWhere = `tracks_fts MATCH ? AND t.available = 1${ratingSql}${tags.sql}`;
+      const ftsWhere = `tracks_fts MATCH ? AND t.available = 1 AND COALESCE(t.media_kind, 'audio') = 'audio'${ratingSql}${tags.sql}`;
       const ftsOrder = trackOrderSql('relevance', {
         hasQuery: true,
         fts: true,
@@ -897,7 +921,7 @@ export class LibraryService implements OnModuleInit {
       this.logger.warn(`FTS query failed, falling back to LIKE: ${err}`);
       const like = `%${query.replaceAll('%', '\\%')}%`;
       const tags = tagsFor('id');
-      const likeWhere = `(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\') AND available = 1${ratingSql}${tags.sql}`;
+      const likeWhere = `(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\') AND available = 1 AND COALESCE(media_kind, 'audio') = 'audio'${ratingSql}${tags.sql}`;
       const likeOrder = trackOrderSql('relevance', {
         hasQuery: true,
         fts: false,
@@ -1034,15 +1058,33 @@ export class LibraryService implements OnModuleInit {
   }
 
   async startScan(body: LibraryScanBodyDto = {}): Promise<void> {
-    const { validRoots } = this.prepareLibraryRootsForOperation({
-      allowPartialInvalid: Boolean(body.acknowledgeInvalidRoots),
-    });
+    const mediaKinds = parseScanMediaKinds(body.mediaKinds);
+    const scanAudio = mediaKinds.includes('audio');
+    const scanMovies = mediaKinds.includes('movie');
+    let validRoots: string[] = [];
+    if (scanAudio) {
+      try {
+        validRoots = this.prepareLibraryRootsForOperation({
+          allowPartialInvalid: Boolean(body.acknowledgeInvalidRoots),
+        }).validRoots;
+      } catch (err) {
+        const movieRoot = this.movieScan.movieRoot();
+        if (!scanMovies || !movieRoot || !existsSync(movieRoot)) {
+          throw err;
+        }
+      }
+    } else if (scanMovies) {
+      const movieRoot = this.movieScan.movieRoot();
+      if (!movieRoot || !existsSync(movieRoot)) {
+        throw new BadRequestException('Movies folder is not available to scan.');
+      }
+    }
     if (this.scanRunning) {
       return;
     }
     this.scanCancelRequested = false;
     this.scanRunning = true;
-    void this.runScan(validRoots).finally(() => {
+    void this.runScan(validRoots, mediaKinds).finally(() => {
       this.scanRunning = false;
     });
   }
@@ -1160,32 +1202,41 @@ export class LibraryService implements OnModuleInit {
     return this.status();
   }
 
-  private async runScan(roots: string[]): Promise<void> {
+  private async runScan(roots: string[], mediaKinds: MediaKind[]): Promise<void> {
+    const scanAudio = mediaKinds.includes('audio');
+    const scanMovies = mediaKinds.includes('movie');
     const layout: LibraryPathLayout = buildLibraryPathLayout(roots);
-    const progressEstimate = this.getProgressEstimate();
+    const progressEstimate = scanAudio ? this.getProgressEstimate() : 0;
     this.setJob('scan', {
       running: true,
       current: 0,
       total: progressEstimate,
-      message: 'Preparing library scan…',
+      message: scanAudio
+        ? 'Preparing library scan…'
+        : 'Preparing movie scan…',
     });
     const walkErrors: ScanIssueDto[] = [];
     this.saveScanIssues([]);
     try {
-      const existing = this.db.raw
-        .prepare(`SELECT id, relative_path, size_bytes, mtime_ms FROM tracks`)
-        .all() as Array<{
-        id: number;
-        relative_path: string;
-        size_bytes: number;
-        mtime_ms: number;
-      }>;
+      const existing = scanAudio
+        ? (this.db.raw
+            .prepare(
+              `SELECT id, relative_path, size_bytes, mtime_ms FROM tracks
+               WHERE COALESCE(media_kind, 'audio') = 'audio'`,
+            )
+            .all() as Array<{
+            id: number;
+            relative_path: string;
+            size_bytes: number;
+            mtime_ms: number;
+          }>)
+        : [];
       const existingByPath = new Map(
         existing.map((row) => [row.relative_path, row]),
       );
       const cataloguePaths = existing.map((row) => row.relative_path);
 
-      const checkpoint = this.loadCheckpoint(roots);
+      const checkpoint = scanAudio ? this.loadCheckpoint(roots) : null;
       const startRootIndex = checkpoint?.rootIndex ?? 0;
       const seen = new Set<string>();
       for (let index = 0; index < startRootIndex; index += 1) {
@@ -1203,7 +1254,10 @@ export class LibraryService implements OnModuleInit {
       const startedAt = Date.now();
       let skippedDirs = 0;
 
-      for (let rootIndex = startRootIndex; rootIndex < roots.length; rootIndex += 1) {
+      for (let rootIndex = startRootIndex; scanAudio && rootIndex < roots.length; rootIndex += 1) {
+        if (roots.length === 0) {
+          break;
+        }
         const root = roots[rootIndex]!;
         const key = layout.keys.get(root)!;
         const rootCheckpoint =
@@ -1267,14 +1321,16 @@ export class LibraryService implements OnModuleInit {
 
       this.saveScanIssues(walkErrors);
 
-      const staleIds = existing
-        .filter((row) => !seen.has(row.relative_path))
-        .map((row) => row.id);
-      if (staleIds.length > 0) {
-        this.markTracksUnavailable(staleIds);
-      }
+      if (scanAudio && roots.length > 0) {
+        const staleIds = existing
+          .filter((row) => !seen.has(row.relative_path))
+          .map((row) => row.id);
+        if (staleIds.length > 0) {
+          this.markTracksUnavailable(staleIds);
+        }
 
-      await this.runPhase2Metadata(walkErrors);
+        await this.runPhase2Metadata(walkErrors);
+      }
 
       if (this.scanCancelRequested) {
         this.setJob('scan', {
@@ -1286,9 +1342,40 @@ export class LibraryService implements OnModuleInit {
         return;
       }
 
-      this.setStoredScanRoots(roots);
-      this.clearCheckpoint();
-      this.setLastFullScanAt(Date.now());
+      if (scanMovies) {
+        const movieResult = await this.movieScan.scan({
+          cancelRequested: () => this.scanCancelRequested,
+          walkErrors,
+          onProgress: (progress) => {
+            this.setJob('scan', {
+              running: true,
+              current: progress.processed,
+              total: progress.total,
+              message: progress.message,
+            });
+            this.session.broadcast();
+          },
+        });
+        processed += movieResult.processed;
+      }
+
+      if (this.scanCancelRequested) {
+        this.setJob('scan', {
+          running: false,
+          current: processed,
+          total: processed,
+          message: 'Scan cancelled',
+        });
+        return;
+      }
+
+      if (scanAudio && roots.length > 0) {
+        this.setStoredScanRoots(roots);
+      }
+      if (scanAudio) {
+        this.clearCheckpoint();
+        this.setLastFullScanAt(Date.now());
+      }
 
       this.setJob('scan', {
         running: false,
@@ -1631,6 +1718,7 @@ export class LibraryService implements OnModuleInit {
         `SELECT relative_path, format, size_bytes, mtime_ms
          FROM tracks
          WHERE metadata_status = 'pending' AND available = 1
+           AND COALESCE(media_kind, 'audio') = 'audio'
          ORDER BY relative_path`,
       )
       .all() as Array<{

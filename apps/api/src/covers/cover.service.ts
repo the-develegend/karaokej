@@ -11,6 +11,10 @@ import {
   TrackRow,
 } from '../db/types';
 import { LibraryService } from '../library/library.service';
+import { VideoStreamService } from '../movies/video-stream.service';
+import { pickMoviePosterName } from '../movies/movie-files';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { yieldEventLoop } from '../library/fs-utils';
 import { coverGroupKey } from './cover-group-key';
 import { readEmbeddedCover, readSidecarImage } from './cover-source';
@@ -44,6 +48,7 @@ export class CoverService implements OnModuleInit {
     private readonly db: DbService,
     private readonly config: AppConfigService,
     private readonly library: LibraryService,
+    private readonly videoStream: VideoStreamService,
   ) {}
 
   /**
@@ -232,7 +237,9 @@ export class CoverService implements OnModuleInit {
       return { status: 'none', hash: null, format };
     }
 
-    const absolute = this.config.resolveUnderLibrary(track.relative_path);
+    const movieFolder = this.videoStream.resolveMovieFolder(track);
+    const absolute =
+      movieFolder ?? this.config.resolveUnderLibrary(track.relative_path);
     if (!absolute) {
       this.writeGroup(groupKey, 'none', null, null, null, 'Path outside library');
       return { status: 'none', hash: null, format };
@@ -240,7 +247,9 @@ export class CoverService implements OnModuleInit {
 
     const release = await this.acquire();
     try {
-      const source = await this.loadSource(absolute);
+      const source = movieFolder
+        ? await this.loadMoviePoster(movieFolder)
+        : await this.loadSource(absolute);
       if (!source) {
         this.writeGroup(groupKey, 'none', null, null, null, null);
         return { status: 'none', hash: null, format };
@@ -275,6 +284,31 @@ export class CoverService implements OnModuleInit {
       return { status: 'error', hash: null, format };
     } finally {
       release();
+    }
+  }
+
+  private async loadMoviePoster(
+    folder: string,
+  ): Promise<{ data: Buffer; kind: CoverSourceKind; path: string } | null> {
+    let names: string[] = [];
+    try {
+      names = await readdir(folder);
+    } catch {
+      return null;
+    }
+    const poster = pickMoviePosterName(names);
+    if (!poster) {
+      return null;
+    }
+    const path = join(folder, poster);
+    try {
+      const data = await readFile(path);
+      if (data.length === 0) {
+        return null;
+      }
+      return { data, kind: 'sidecar', path };
+    } catch {
+      return null;
     }
   }
 

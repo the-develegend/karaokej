@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { stat } from 'node:fs/promises';
-import { TrackDto } from '@karaokej/shared';
+import { isAudioFormat, TrackDto } from '@karaokej/shared';
 import { AppConfigService } from '../config/app-config.service';
 import { DbService } from '../db/db.service';
 import { trackToDto } from '../db/types';
@@ -32,26 +32,37 @@ export class RatingService {
     if (!track) {
       throw new NotFoundException('Track not found');
     }
-    const absolute = this.config.resolveUnderLibrary(track.relative_path);
-    if (!absolute) {
-      throw new BadRequestException('Track path is outside the music library');
-    }
+    if (track.media_kind === 'movie') {
+      this.db.raw
+        .prepare(
+          `UPDATE tracks SET rating = ?, updated_at = ? WHERE id = ?`,
+        )
+        .run(rating, Date.now(), trackId);
+    } else {
+      const absolute = this.config.resolveUnderLibrary(track.relative_path);
+      if (!absolute) {
+        throw new BadRequestException('Track path is outside the music library');
+      }
 
-    await writeRatingToFile(absolute, track.format, rating);
-    const info = await stat(absolute);
-    this.db.raw
-      .prepare(
-        `UPDATE tracks
-         SET rating = ?, size_bytes = ?, mtime_ms = ?, updated_at = ?
-         WHERE id = ?`,
-      )
-      .run(
-        rating,
-        info.size,
-        Math.floor(info.mtimeMs),
-        Date.now(),
-        trackId,
-      );
+      if (!isAudioFormat(track.format)) {
+        throw new BadRequestException('Ratings can only be written to song files');
+      }
+      await writeRatingToFile(absolute, track.format, rating);
+      const info = await stat(absolute);
+      this.db.raw
+        .prepare(
+          `UPDATE tracks
+           SET rating = ?, size_bytes = ?, mtime_ms = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          rating,
+          info.size,
+          Math.floor(info.mtimeMs),
+          Date.now(),
+          trackId,
+        );
+    }
     this.session.broadcast();
     const updated = this.library.getTrack(trackId);
     if (!updated) {

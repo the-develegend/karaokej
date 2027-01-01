@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS tracks (
   musicbrainz_artist_id TEXT,
   mood_extra TEXT,
   available INTEGER NOT NULL DEFAULT 1,
+  media_kind TEXT NOT NULL DEFAULT 'audio',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -86,7 +87,18 @@ CREATE TABLE IF NOT EXISTS playback_state (
   player_client_id TEXT,
   seek_seq INTEGER NOT NULL DEFAULT 0,
   loop_queue INTEGER NOT NULL DEFAULT 0,
+  part_index INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS movie_parts (
+  track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  part_index INTEGER NOT NULL,
+  relative_path TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  mtime_ms INTEGER NOT NULL,
+  duration_ms INTEGER,
+  PRIMARY KEY (track_id, part_index)
 );
 
 CREATE TABLE IF NOT EXISTS jobs (

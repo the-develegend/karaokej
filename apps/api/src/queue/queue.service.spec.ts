@@ -302,4 +302,16 @@ describe('QueueService.add placement', () => {
       trackC,
     ]);
   });
+
+  it('queues a song and a movie together', () => {
+    const movieId = insertTrack(db, {
+      relativePath: 'movie/Alien (1979)',
+      title: 'Alien',
+      format: 'mkv',
+      mediaKind: 'movie',
+    });
+    const after = queue.addTracks([trackA, movieId], 'end');
+    expect(after.map((item) => item.track.id)).toEqual([trackA, movieId]);
+    expect(after.map((item) => item.track.mediaKind)).toEqual(['audio', 'movie']);
+  });
 });

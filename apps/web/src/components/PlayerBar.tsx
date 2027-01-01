@@ -23,6 +23,7 @@ import {
   seekChangeAction,
 } from '../player/seekBar';
 import { canShuffleQueue } from '../queue/canShuffleQueue';
+import { isMovieTrack } from '../audio/resolveAudioSrc';
 import { useSession, trackLabel } from '../session/SessionProvider';
 import { ExistingLyricsModal } from './ExistingLyricsModal';
 import { LyricSearchModal } from './LyricSearchModal';
@@ -148,7 +149,7 @@ export function PlayerBar({
           />
         )}
         <strong>{trackLabel(track)}</strong>
-        {track && (
+        {track && !isMovieTrack(track) && (
           <LyricStatusBadge
             status={track.lyricStatus}
             fetching={fetchingLyrics}
@@ -204,6 +205,7 @@ export function PlayerBar({
           type="button"
           className="icon-btn"
           aria-pressed={crossfadeOn}
+          disabled={isMovieTrack(track)}
           onClick={() =>
             void api.patchSettings({
               crossfadeSeconds: crossfadeOn ? 0 : state.settings.crossfadePrefSeconds,

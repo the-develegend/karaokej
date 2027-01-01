@@ -24,3 +24,10 @@ export function createMockLibraryConfig(
     ...overrides,
   };
 }
+
+export function createMockMovieScan() {
+  return {
+    movieRoot: () => null,
+    scan: async () => ({ processed: 0, skipped: 0 }),
+  };
+}

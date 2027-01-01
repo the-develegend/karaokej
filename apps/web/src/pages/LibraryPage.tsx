@@ -31,6 +31,7 @@ import {
   PlaylistSummaryDto,
   ScanIssueDto,
   TrackDto,
+  MediaKind,
 } from '@karaokej/shared';
 import { api, ApiError } from '../api';
 import { AlbumExplorerSection } from '../components/AlbumExplorerSection';
@@ -78,7 +79,7 @@ const EXPLORER_VIEW_KEY = 'karaokej.explorerView';
 const ALBUM_SORT_KEY = 'karaokej.albumSort';
 const ALBUM_PAGE_KEY = 'karaokej.albumPage';
 
-type ExplorerView = 'tracks' | 'albums';
+type ExplorerView = 'tracks' | 'albums' | 'movies';
 
 function readStoredSort(): LibrarySort {
   try {
@@ -91,7 +92,10 @@ function readStoredSort(): LibrarySort {
 function readStoredExplorerView(): ExplorerView {
   try {
     const value = sessionStorage.getItem(EXPLORER_VIEW_KEY);
-    return value === 'albums' ? 'albums' : 'tracks';
+    if (value === 'albums' || value === 'movies') {
+      return value;
+    }
+    return 'tracks';
   } catch {
     return 'tracks';
   }
@@ -123,6 +127,7 @@ export function LibraryPage() {
   const [explorerView, setExplorerView] = useState<ExplorerView>(readStoredExplorerView);
   const [albumSort, setAlbumSort] = useState<AlbumSort>(readStoredAlbumSort);
   const [albumPage, setAlbumPage] = useState(readStoredAlbumPage);
+  const [moviePage, setMoviePage] = useState(1);
   const [albums, setAlbums] = useState<AlbumDto[]>([]);
   const [albumTotal, setAlbumTotal] = useState(0);
   const [scrollToAlbumKey, setScrollToAlbumKey] = useState<string | null>(null);
@@ -138,6 +143,8 @@ export function LibraryPage() {
     null,
   );
   const [total, setTotal] = useState(0);
+  const [movies, setMovies] = useState<TrackDto[]>([]);
+  const [movieTotal, setMovieTotal] = useState(0);
   const [status, setStatus] = useState<LibraryStatusDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [minRating, setMinRating] = useState(0);
@@ -175,13 +182,20 @@ export function LibraryPage() {
   const [scanInvalidPaths, setScanInvalidPaths] = useState<
     InvalidLibraryPathDto[] | null
   >(null);
+  const [pendingScanMediaKinds, setPendingScanMediaKinds] = useState<
+    MediaKind[] | undefined
+  >(undefined);
   const limit = 15;
   const albumPageTracks = useMemo(
     () => albums.flatMap((album) => album.tracks),
     [albums],
   );
   const explorerTracksForDnd =
-    explorerView === 'albums' ? albumPageTracks : tracks;
+    explorerView === 'albums'
+      ? albumPageTracks
+      : explorerView === 'movies'
+        ? movies
+        : tracks;
   const [selectedTracks, setSelectedTracks] = useState<
     Array<{ track: TrackDto; rank: number }>
   >([]);
@@ -217,6 +231,19 @@ export function LibraryPage() {
     if (selectedTracks.length === 0) {
       return;
     }
+    if (explorerView === 'movies') {
+      const ids = movies.map((track) => track.id);
+      setSelectedTracks((prev) => {
+        const byId = new Map(prev.map((entry) => [entry.track.id, entry]));
+        return ids
+          .filter((id) => byId.has(id))
+          .map((id, index) => {
+            const entry = byId.get(id)!;
+            return { track: entry.track, rank: index };
+          });
+      });
+      return;
+    }
     if (explorerView === 'albums') {
       const ids = albumPageTracks.map((track) => track.id);
       setSelectedTracks((prev) => {
@@ -244,7 +271,7 @@ export function LibraryPage() {
         });
       })
       .catch(() => {});
-  }, [query, minRating, hideDuplicates, tagNames, sort, explorerView, albumPageTracks]);
+  }, [query, minRating, hideDuplicates, tagNames, sort, explorerView, albumPageTracks, movies]);
 
   useEffect(() => {
     if (searchParams.get('scan') !== '1') {
@@ -269,6 +296,31 @@ export function LibraryPage() {
       setTracks(result.items);
       setTotal(result.total);
       setTracksReadyForQuery(q);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const loadMovies = async (
+    q: string,
+    p: number,
+    rating = minRating,
+    librarySort = sort,
+  ) => {
+    try {
+      const result = await api.tracks(
+        q,
+        p,
+        limit,
+        rating,
+        false,
+        [],
+        librarySort,
+        'movie',
+      );
+      setMovies(result.items);
+      setMovieTotal(result.total);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -311,6 +363,13 @@ export function LibraryPage() {
     }
     void loadAlbums(query, albumPage, minRating, hideDuplicates, tagNames, albumSort);
   }, [query, albumPage, minRating, hideDuplicates, tagNames, albumSort, explorerView]);
+
+  useEffect(() => {
+    if (explorerView !== 'movies') {
+      return;
+    }
+    void loadMovies(query, moviePage, minRating, sort);
+  }, [query, moviePage, minRating, sort, explorerView]);
 
   useEffect(() => {
     if (!scrollToAlbumKey || albums.length === 0) {
@@ -367,6 +426,7 @@ export function LibraryPage() {
     if (prevScanRunning.current && !state.jobs.scan.running) {
       void loadTracks(query, page, minRating, hideDuplicates, tagNames);
       void loadAlbums(query, albumPage, minRating, hideDuplicates, tagNames);
+      void loadMovies(query, moviePage, minRating, sort);
       if (selectedPlaylistId != null) {
         void loadPlaylistDetail(selectedPlaylistId);
       }
@@ -447,6 +507,7 @@ export function LibraryPage() {
     setQuery(term);
     setPage(1);
     setAlbumPage(1);
+    setMoviePage(1);
     rememberSearch(term);
   };
 
@@ -465,6 +526,7 @@ export function LibraryPage() {
     setInputValue(previousHistorySearch.term);
     setQuery(previousHistorySearch.term);
     setPage(1);
+    setMoviePage(1);
   };
 
   useEffect(() => {
@@ -472,6 +534,7 @@ export function LibraryPage() {
       setQuery(inputValue);
       setPage(1);
       setAlbumPage(1);
+      setMoviePage(1);
       if (skipHistoryRecordRef.current) {
         skipHistoryRecordRef.current = false;
         return;
@@ -496,6 +559,7 @@ export function LibraryPage() {
     setTagNames([]);
     setPage(1);
     setAlbumPage(1);
+    setMoviePage(1);
   };
 
   const pickRandomArtist = async () => {
@@ -519,6 +583,7 @@ export function LibraryPage() {
   const changeSort = (next: LibrarySort) => {
     setSort(next);
     setPage(1);
+    setMoviePage(1);
     try {
       sessionStorage.setItem(LIBRARY_SORT_KEY, next);
     } catch {
@@ -591,10 +656,14 @@ export function LibraryPage() {
     setTagNames(filtersDraft.tags);
     setPage(1);
     setAlbumPage(1);
+    setMoviePage(1);
     setFiltersOpen(false);
   };
 
   const patchExplorerTrack = (updated: TrackDto) => {
+    setMovies((prev) =>
+      prev.map((track) => (track.id === updated.id ? updated : track)),
+    );
     setTracks((prev) =>
       prev.map((track) => (track.id === updated.id ? updated : track)),
     );
@@ -653,15 +722,19 @@ export function LibraryPage() {
     }
   };
 
-  const runLibraryScan = async (acknowledgeInvalidRoots = false) => {
+  const runLibraryScan = async (
+    acknowledgeInvalidRoots = false,
+    mediaKinds?: MediaKind[],
+  ) => {
     try {
-      await api.scan({ acknowledgeInvalidRoots });
+      await api.scan({ acknowledgeInvalidRoots, mediaKinds });
       await loadStatus();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         const body = err.body as { invalidLibraryPaths?: InvalidLibraryPathDto[] };
         const invalid = body.invalidLibraryPaths ?? [];
         if (invalid.length > 0) {
+          setPendingScanMediaKinds(mediaKinds);
           setScanInvalidPaths(invalid);
           return;
         }
@@ -670,12 +743,20 @@ export function LibraryPage() {
     }
   };
 
-  const handleScanClick = () => {
+  const handleScanClick = (mediaKinds?: MediaKind[]) => {
     if (state.jobs.scan.running) {
       void api.cancelScan();
       return;
     }
-    confirmModal.request(MODAL_IDS.scanHelp, () => void runLibraryScan());
+    const moviesOnly =
+      mediaKinds?.length === 1 && mediaKinds[0] === 'movie';
+    if (moviesOnly) {
+      void runLibraryScan(false, mediaKinds);
+      return;
+    }
+    confirmModal.request(MODAL_IDS.scanHelp, () =>
+      void runLibraryScan(false, mediaKinds),
+    );
   };
 
   const handleRefreshScanClick = () => {
@@ -989,7 +1070,12 @@ export function LibraryPage() {
   };
 
   const handlePlayExplorerPage = () => {
-    const pageTracks = explorerView === 'albums' ? albumPageTracks : tracks;
+    const pageTracks =
+      explorerView === 'albums'
+        ? albumPageTracks
+        : explorerView === 'movies'
+          ? movies
+          : tracks;
     if (pageTracks.length === 0) {
       return;
     }
@@ -1071,8 +1157,18 @@ export function LibraryPage() {
   );
   const hasQueueBeforeCurrent = currentQueueIndex > 0;
 
-  const explorerListTotal = explorerView === 'albums' ? albumTotal : total;
-  const explorerListPage = explorerView === 'albums' ? albumPage : page;
+  const explorerListTotal =
+    explorerView === 'albums'
+      ? albumTotal
+      : explorerView === 'movies'
+        ? movieTotal
+        : total;
+  const explorerListPage =
+    explorerView === 'albums'
+      ? albumPage
+      : explorerView === 'movies'
+        ? moviePage
+        : page;
   const pages = Math.max(1, Math.ceil(explorerListTotal / limit));
   const modalCopy =
     confirmModal.dismissId === MODAL_IDS.scanHelp
@@ -1085,6 +1181,15 @@ export function LibraryPage() {
                 Walks each library folder from{' '}
                 <Link to="/settings">Settings</Link> for <code>.mp3</code>,{' '}
                 <code>.flac</code>, and <code>.opus</code> files.
+              </li>
+              <li>
+                Also scans the movies folder (default <code>/mnt/b</code>) for
+                one title per movie folder, using local <code>movie.nfo</code>{' '}
+                and poster art.
+              </li>
+              <li>
+                Use <strong>Scan audio</strong> or <strong>Scan movies</strong>{' '}
+                to index only that category.
               </li>
               <li>
                 Reads tags and duration, updates the catalogue, and marks tracks
@@ -1210,6 +1315,7 @@ export function LibraryPage() {
             }}
             autoComplete="off"
           />
+          {explorerView !== 'movies' ? (
           <button
             type="button"
             className="icon-btn"
@@ -1219,6 +1325,7 @@ export function LibraryPage() {
           >
             <LuDices aria-hidden />
           </button>
+          ) : null}
           <button
             type="button"
             className="icon-btn"
@@ -1247,6 +1354,11 @@ export function LibraryPage() {
                   <option value="artist">Artist</option>
                   <option value="year">Year</option>
                 </>
+              ) : explorerView === 'movies' ? (
+                <>
+                  <option value="relevance">Relevance</option>
+                  <option value="title">Title</option>
+                </>
               ) : (
                 <>
                   <option value="relevance">Relevance</option>
@@ -1257,9 +1369,11 @@ export function LibraryPage() {
               )}
             </select>
           </label>
+          {explorerView !== 'movies' ? (
           <button type="button" onClick={openFilters}>
             {filtersButtonLabel(filterCount)}
           </button>
+          ) : null}
           <button type="button" disabled={searchIsClear} onClick={resetSearch}>
             Reset
           </button>
@@ -1275,14 +1389,14 @@ export function LibraryPage() {
           onScan={() => setScanOpen(true)}
           extras={
             isPlayer ? (
-              <span className="pill ok toolbar-player">This device plays audio</span>
+              <span className="pill ok toolbar-player">This device plays here</span>
             ) : (
               <button
                 type="button"
                 className="toolbar-player"
                 onClick={() => void api.claim(clientId)}
               >
-                Play audio here
+                Play here
               </button>
             )
           }
@@ -1322,13 +1436,69 @@ export function LibraryPage() {
             explorerView={explorerView}
             onExplorerViewChange={changeExplorerView}
             playPageCount={
-              explorerView === 'albums' ? albumPageTracks.length : tracks.length
+              explorerView === 'albums'
+                ? albumPageTracks.length
+                : explorerView === 'movies'
+                  ? movies.length
+                  : tracks.length
             }
-            playPageLabel={explorerView === 'albums' ? 'album page' : 'page'}
+            playPageLabel={
+              explorerView === 'albums'
+                ? 'album page'
+                : explorerView === 'movies'
+                  ? 'movies page'
+                  : 'page'
+            }
             onPlayPage={handlePlayExplorerPage}
           >
             <div className="library-pane-scroll">
-              {explorerView === 'tracks' ? (
+              {explorerView === 'movies' ? (
+                movies.length === 0 && !query.trim() ? (
+                  <p className="empty">No movies match. Scan the library if it is empty.</p>
+                ) : (
+                  <>
+                    {movies.length > 0 ? (
+                      <ul className="track-list movie-list">
+                        {movies.map((track, index) => {
+                          const rank = (moviePage - 1) * limit + index;
+                          const selected = selectedTrackIds.has(track.id);
+                          const batchTrackIds = selected
+                            ? orderedSelectedTrackIds
+                            : [track.id];
+                          const batchDragging =
+                            activeTrackDragIds != null &&
+                            activeTrackDragIds.length > 1 &&
+                            selected &&
+                            activeTrackDragIds.includes(track.id);
+                          return (
+                            <DraggableTrackRow
+                              key={track.id}
+                              track={track}
+                              selected={selected}
+                              batchDragging={batchDragging}
+                              batchTrackIds={batchTrackIds}
+                              fetching={false}
+                              onFetchLyrics={() => undefined}
+                              onRate={setTrackRating}
+                              onApplySearchTerm={applySearch}
+                              onPlay={handlePlayTrack}
+                              onEditMetadata={setMetadataTrack}
+                              onRemoveAiStem={handleRemoveAiStem}
+                              onDeleteFile={handleDeleteFile}
+                              onShowCover={setCoverTrack}
+                              onManageTags={setTagTrack}
+                              onToggleSelect={() => toggleTrackSelection(track, rank)}
+                            />
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                    {query.trim() && movies.length === 0 ? (
+                      <p className="empty">No movies match this search.</p>
+                    ) : null}
+                  </>
+                )
+              ) : explorerView === 'tracks' ? (
                 tracks.length === 0 && !query.trim() ? (
                   <p className="empty">No songs match. Scan the library if it is empty.</p>
                 ) : (
@@ -1435,7 +1605,11 @@ export function LibraryPage() {
                 className="icon-btn"
                 disabled={explorerListPage <= 1}
                 onClick={() =>
-                  explorerView === 'albums' ? persistAlbumPage(1) : setPage(1)
+                  explorerView === 'albums'
+                    ? persistAlbumPage(1)
+                    : explorerView === 'movies'
+                      ? setMoviePage(1)
+                      : setPage(1)
                 }
                 title="First"
                 aria-label="First"
@@ -1449,7 +1623,9 @@ export function LibraryPage() {
                 onClick={() =>
                   explorerView === 'albums'
                     ? persistAlbumPage(Math.max(1, albumPage - 1))
-                    : setPage((p) => p - 1)
+                    : explorerView === 'movies'
+                      ? setMoviePage((p) => p - 1)
+                      : setPage((p) => p - 1)
                 }
                 title="Previous"
                 aria-label="Previous"
@@ -1466,6 +1642,8 @@ export function LibraryPage() {
                     const next = Number(event.target.value);
                     if (explorerView === 'albums') {
                       persistAlbumPage(next);
+                    } else if (explorerView === 'movies') {
+                      setMoviePage(next);
                     } else {
                       setPage(next);
                     }
@@ -1485,7 +1663,9 @@ export function LibraryPage() {
                 onClick={() =>
                   explorerView === 'albums'
                     ? persistAlbumPage(Math.min(pages, albumPage + 1))
-                    : setPage((p) => p + 1)
+                    : explorerView === 'movies'
+                      ? setMoviePage((p) => p + 1)
+                      : setPage((p) => p + 1)
                 }
                 title="Next"
                 aria-label="Next"
@@ -1497,7 +1677,11 @@ export function LibraryPage() {
                 className="icon-btn"
                 disabled={explorerListPage >= pages}
                 onClick={() =>
-                  explorerView === 'albums' ? persistAlbumPage(pages) : setPage(pages)
+                  explorerView === 'albums'
+                    ? persistAlbumPage(pages)
+                    : explorerView === 'movies'
+                      ? setMoviePage(pages)
+                      : setPage(pages)
                 }
                 title="Last"
                 aria-label="Last"
@@ -1508,7 +1692,9 @@ export function LibraryPage() {
                 Page {explorerListPage} / {pages} ·{' '}
                 {explorerView === 'albums'
                   ? `${explorerListTotal} albums`
-                  : `${explorerListTotal} songs`}
+                  : explorerView === 'movies'
+                    ? `${explorerListTotal} movies`
+                    : `${explorerListTotal} songs`}
               </span>
               </div>
             </div>
@@ -1555,7 +1741,7 @@ export function LibraryPage() {
         confirmLabel="Scan anyway"
         onConfirm={() => {
           setScanInvalidPaths(null);
-          void runLibraryScan(true);
+          void runLibraryScan(true, pendingScanMediaKinds);
         }}
         onCancel={() => setScanInvalidPaths(null)}
       >
@@ -1774,10 +1960,11 @@ function LibraryExplorerPane({
 }) {
   const accordion = useWorkspaceAccordion();
   const paneOpen = accordion.isOpen('library');
+  const itemNoun = playPageLabel.includes('movie') ? 'movie' : 'song';
   const addLabel =
     playPageCount === 1
-      ? `Play ${playPageLabel} · adds 1 song`
-      : `Play ${playPageLabel} · adds ${playPageCount} songs`;
+      ? `Play ${playPageLabel} · adds 1 ${itemNoun}`
+      : `Play ${playPageLabel} · adds ${playPageCount} ${itemNoun}s`;
 
   return (
     <section className={`library-pane${paneAccordionClass('library', accordion)}`}>
@@ -1808,6 +1995,15 @@ function LibraryExplorerPane({
               onClick={() => onExplorerViewChange('albums')}
             >
               Albums
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={explorerView === 'movies'}
+              className={explorerView === 'movies' ? 'is-active' : undefined}
+              onClick={() => onExplorerViewChange('movies')}
+            >
+              Movies
             </button>
           </div>
         )}

@@ -78,6 +78,34 @@ export class TestDbService {
     if (!names.has('musicbrainz_artist_id')) {
       this.raw.exec(`ALTER TABLE tracks ADD COLUMN musicbrainz_artist_id TEXT`);
     }
+    if (!names.has('media_kind')) {
+      this.raw.exec(
+        `ALTER TABLE tracks ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'audio'`,
+      );
+    }
+    this.raw.exec(
+      `CREATE INDEX IF NOT EXISTS idx_tracks_media_kind ON tracks(media_kind)`,
+    );
+    this.raw.exec(`
+      CREATE TABLE IF NOT EXISTS movie_parts (
+        track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        part_index INTEGER NOT NULL,
+        relative_path TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        mtime_ms INTEGER NOT NULL,
+        duration_ms INTEGER,
+        PRIMARY KEY (track_id, part_index)
+      )
+    `);
+    const playbackColumns = this.raw
+      .prepare(`PRAGMA table_info(playback_state)`)
+      .all() as Array<{ name: string }>;
+    const playbackNames = new Set(playbackColumns.map((col) => col.name));
+    if (!playbackNames.has('part_index')) {
+      this.raw.exec(
+        `ALTER TABLE playback_state ADD COLUMN part_index INTEGER NOT NULL DEFAULT 0`,
+      );
+    }
     this.raw.exec(`CREATE INDEX IF NOT EXISTS idx_tracks_rating ON tracks(rating)`);
     this.raw.exec(`CREATE INDEX IF NOT EXISTS idx_tracks_available ON tracks(available)`);
     this.raw.exec(
@@ -192,6 +220,7 @@ export function insertTrack(
     rating?: number | null;
     metadataStatus?: 'pending' | 'ready';
     coverGroup?: string | null;
+    mediaKind?: 'audio' | 'movie';
   },
 ): number {
   const now = Date.now();
@@ -199,8 +228,8 @@ export function insertTrack(
     .prepare(
       `INSERT INTO tracks (
          relative_path, format, size_bytes, mtime_ms, title, artist, album, track_no,
-         duration_ms, lyric_status, rating, metadata_status, cover_group, available, created_at, updated_at
-       ) VALUES (?, ?, 1000, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         duration_ms, lyric_status, rating, metadata_status, cover_group, available, media_kind, created_at, updated_at
+       ) VALUES (?, ?, 1000, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       patch.relativePath,
@@ -218,6 +247,7 @@ export function insertTrack(
         ? coverGroupKey(patch.relativePath, patch.album ?? null)
         : patch.coverGroup,
       patch.available ?? 1,
+      patch.mediaKind ?? 'audio',
       now,
       now,
     );

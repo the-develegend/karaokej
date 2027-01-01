@@ -1,6 +1,7 @@
 import {
   AiProcessingStatus,
-  AudioFormat,
+  MediaFormat,
+  MediaKind,
   CoverStatus,
   JobKind,
   KARAOKE_DEFAULTS,
@@ -17,7 +18,8 @@ import {
 export interface TrackRow {
   id: number;
   relative_path: string;
-  format: AudioFormat;
+  format: MediaFormat;
+  media_kind?: MediaKind | null;
   size_bytes: number;
   mtime_ms: number;
   title: string;
@@ -41,6 +43,15 @@ export interface TrackRow {
   available: number;
   created_at: number;
   updated_at: number;
+}
+
+export interface MoviePartRow {
+  track_id: number;
+  part_index: number;
+  relative_path: string;
+  size_bytes: number;
+  mtime_ms: number;
+  duration_ms: number | null;
 }
 
 function parseGenres(raw: string | null | undefined): string[] {
@@ -69,6 +80,7 @@ export function trackToDto(
   cover: TrackCoverInfo | null = null,
   tags: string[] = [],
   libraryPlacement: LibraryPlacement = 'organized',
+  partCount = 1,
 ): TrackDto {
   return {
     id: row.id,
@@ -80,6 +92,8 @@ export function trackToDto(
     trackNo: row.track_no,
     durationMs: row.duration_ms,
     format: row.format,
+    mediaKind: row.media_kind === 'movie' ? 'movie' : 'audio',
+    partCount: Math.max(1, partCount),
     lyricStatus: row.lyric_status,
     lyricSource: row.lyric_source,
     lyricCheckedAt: row.lyric_checked_at,
@@ -114,6 +128,7 @@ export interface PlaybackRow {
   player_client_id: string | null;
   seek_seq: number;
   loop_queue: number;
+  part_index?: number;
   updated_at: number;
 }
 

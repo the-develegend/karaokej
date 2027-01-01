@@ -1,5 +1,46 @@
 export type AudioFormat = 'mp3' | 'flac' | 'opus';
 
+export function isAudioFormat(
+  value: string | null | undefined,
+): value is AudioFormat {
+  return value === 'mp3' || value === 'flac' || value === 'opus';
+}
+
+export const VIDEO_FORMATS = [
+  'mp4',
+  'mkv',
+  'avi',
+  'mpg',
+  'mpeg',
+  'm4v',
+  'wmv',
+  'mov',
+  'webm',
+] as const;
+
+export type VideoFormat = (typeof VIDEO_FORMATS)[number];
+
+export type MediaFormat = AudioFormat | VideoFormat;
+
+export const MEDIA_KINDS = ['audio', 'movie'] as const;
+
+export type MediaKind = (typeof MEDIA_KINDS)[number];
+
+export function isMediaKind(value: string | null | undefined): value is MediaKind {
+  return value === 'audio' || value === 'movie';
+}
+
+export function parseMediaKind(
+  value: string | null | undefined,
+  fallback: MediaKind = 'audio',
+): MediaKind {
+  return isMediaKind(value) ? value : fallback;
+}
+
+export const VIDEO_PLAYBACK_MODES = ['direct', 'remux', 'transcode'] as const;
+
+export type VideoPlaybackMode = (typeof VIDEO_PLAYBACK_MODES)[number];
+
 import type { AiProcessingStatus, KaraokeStateDto } from './karaoke';
 
 export type LyricStatus =
@@ -42,7 +83,11 @@ export interface TrackDto {
   albumArtist: string | null;
   trackNo: number | null;
   durationMs: number | null;
-  format: AudioFormat;
+  format: MediaFormat;
+  /** audio = song in a music library; movie = video title from the movies root. */
+  mediaKind?: MediaKind;
+  /** Number of ordered video parts (split CD1/CD2 movies). 1 for songs and single-file movies. */
+  partCount?: number;
   lyricStatus: LyricStatus;
   lyricSource: LyricSource | null;
   /** Last time lyrics were fetched or applied; used to reload after an overwrite. */
@@ -143,7 +188,7 @@ export interface TrackMetadataDto {
   genres: string[];
   rating: number;
   durationMs: number | null;
-  format: AudioFormat;
+  format: MediaFormat;
   musicbrainzArtistId: string | null;
   musicbrainzRecordingId: string | null;
   musicbrainzReleaseId: string | null;
@@ -349,6 +394,17 @@ export interface PlaybackStateDto {
   playerClientId: string | null;
   seekSeq: number;
   loopQueue: boolean;
+  /** Zero-based part index for split movies; 0 for songs and single-file movies. */
+  partIndex: number;
+}
+
+export interface MoviePlaybackInfoDto {
+  trackId: number;
+  partIndex: number;
+  partCount: number;
+  mode: VideoPlaybackMode;
+  mime: string;
+  durationMs: number | null;
 }
 
 export type JobKind = 'scan' | 'lyrics' | 'download' | 'separation' | 'covers';
@@ -376,6 +432,16 @@ export interface InvalidLibraryPathDto {
 
 export interface LibraryScanBodyDto {
   acknowledgeInvalidRoots?: boolean;
+  /** Defaults to both audio and movies when omitted. */
+  mediaKinds?: MediaKind[];
+}
+
+export function parseScanMediaKinds(value: unknown): MediaKind[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    return ['audio', 'movie'];
+  }
+  const kinds = [...new Set(value.filter(isMediaKind))];
+  return kinds.length > 0 ? kinds : ['audio', 'movie'];
 }
 
 export interface LibraryRebaseResultDto {
@@ -537,6 +603,8 @@ export interface AppSettingsDto {
   libraryPaths: string[];
   /** Catalogue root used when organizing files (must be one of libraryPaths). */
   mainLibraryPath: string | null;
+  /** Movies library root. Empty string means movies are not configured. */
+  movieLibraryPath: string;
 }
 
 export interface TrackMovePreviewDto {

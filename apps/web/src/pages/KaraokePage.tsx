@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TrackDto } from '@karaokej/shared';
 import { api } from '../api';
+import { isMovieTrack } from '../audio/resolveAudioSrc';
 import { useSession } from '../session/SessionProvider';
 import { KaraokeBackground } from '../backgrounds/KaraokeBackground';
 import { CoverArt } from '../components/CoverArt';
@@ -60,7 +61,7 @@ export function KaraokePage() {
 
   useEffect(() => {
     const trackId = track?.id;
-    if (!trackId) {
+    if (!trackId || isMovieTrack(track)) {
       setSearchingLyrics(false);
       return;
     }
@@ -151,26 +152,35 @@ export function KaraokePage() {
         </div>
         {!isPlayer && (
           <button type="button" className="claim" onClick={() => void api.claim(clientId)}>
-            Play audio here
+            Play here
           </button>
         )}
       </header>
-      <LyricStage
-        key={track?.id ?? 'idle'}
-        lyrics={lyrics}
-        positionMs={lyricDisplayPositionMs(positionMs, lyricOffsetMs)}
-        hasTrack={Boolean(track)}
-        searchingLyrics={searchingLyrics}
-      />
-      {hasLyrics && (
-        <LyricSyncPanel
-          offsetMs={lyricOffsetMs}
-          onEarlier={() => setLyricOffsetMs((current) => stepLyricOffsetMs(current, -1))}
-          onReset={() => setLyricOffsetMs(0)}
-          onLater={() => setLyricOffsetMs((current) => stepLyricOffsetMs(current, 1))}
-        />
+      {isMovieTrack(track) ? (
+        <div className="karaoke-movie-stage">
+          {track ? <CoverArt track={track} size={240} className="karaoke-cover" /> : null}
+          <p className="empty">Movie playback uses the player client video stage.</p>
+        </div>
+      ) : (
+        <>
+          <LyricStage
+            key={track?.id ?? 'idle'}
+            lyrics={lyrics}
+            positionMs={lyricDisplayPositionMs(positionMs, lyricOffsetMs)}
+            hasTrack={Boolean(track)}
+            searchingLyrics={searchingLyrics}
+          />
+          {hasLyrics && (
+            <LyricSyncPanel
+              offsetMs={lyricOffsetMs}
+              onEarlier={() => setLyricOffsetMs((current) => stepLyricOffsetMs(current, -1))}
+              onReset={() => setLyricOffsetMs(0)}
+              onLater={() => setLyricOffsetMs((current) => stepLyricOffsetMs(current, 1))}
+            />
+          )}
+          <KaraokePanel />
+        </>
       )}
-      <KaraokePanel />
       <PlayerBar compact />
       <MissingLyricsModal
         open={missingLyricsTrack != null}

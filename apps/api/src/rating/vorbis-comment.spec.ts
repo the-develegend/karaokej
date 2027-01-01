@@ -22,6 +22,10 @@ describe('applyMetadataComments', () => {
         year: 2001,
         genres: ['Pop', 'Dance'],
         rating: 8,
+        musicbrainzArtistId: null,
+        musicbrainzRecordingId: null,
+        musicbrainzReleaseId: null,
+        isrc: null,
       },
     );
     expect(comments).toContainEqual({ key: 'CUSTOM', value: 'keep-me' });
@@ -44,6 +48,10 @@ describe('applyMetadataComments', () => {
         year: null,
         genres: [],
         rating: 0,
+        musicbrainzArtistId: null,
+        musicbrainzRecordingId: null,
+        musicbrainzReleaseId: null,
+        isrc: null,
       }),
     );
     const parsed = parseVorbisCommentPacket(packet);

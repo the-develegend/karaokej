@@ -17,8 +17,10 @@ import {
   SETTING_TOOL_PATH_YTSAVER,
 } from './tool-path-keys';
 import {
+  DEFAULT_MOVIE_LIBRARY_PATH,
   SETTING_LIBRARY_PATHS,
   SETTING_MAIN_LIBRARY_PATH,
+  SETTING_MOVIE_LIBRARY_PATH,
 } from './library-path-keys';
 import { SETTING_METADATA_PROVIDERS } from './metadata-provider-keys';
 import type { MetadataProviderId } from '@karaokej/shared';
@@ -32,6 +34,7 @@ import {
 
 export { SETTING_LIBRARY_PATHS } from './library-path-keys';
 export { SETTING_MAIN_LIBRARY_PATH } from './library-path-keys';
+export { SETTING_MOVIE_LIBRARY_PATH } from './library-path-keys';
 
 export const SETTING_REMOVE_PLAYED_FROM_QUEUE = 'remove_played_from_queue';
 export const SETTING_CROSSFADE_SECONDS = 'crossfade_seconds';
@@ -53,6 +56,7 @@ export class SettingsService implements OnModuleInit {
 
   onModuleInit(): void {
     this.seedLibraryPathsFromLegacy();
+    this.seedMovieLibraryPath();
   }
 
   getMetadataProvidersStored() {
@@ -103,7 +107,13 @@ export class SettingsService implements OnModuleInit {
       demucsPath: this.getOptionalString(SETTING_TOOL_PATH_DEMUCS),
       libraryPaths: this.getLibraryPaths(),
       mainLibraryPath: this.getEffectiveMainLibraryPath(),
+      movieLibraryPath: this.getMovieLibraryPath(),
     };
+  }
+
+  getMovieLibraryPath(): string {
+    const stored = this.getOptionalString(SETTING_MOVIE_LIBRARY_PATH).trim();
+    return stored || DEFAULT_MOVIE_LIBRARY_PATH;
   }
 
   getLibraryPaths(): string[] {
@@ -191,6 +201,12 @@ export class SettingsService implements OnModuleInit {
     if (partial.mainLibraryPath !== undefined) {
       this.setMainLibraryPath(partial.mainLibraryPath);
     }
+    if (partial.movieLibraryPath !== undefined) {
+      this.setOptionalString(
+        SETTING_MOVIE_LIBRARY_PATH,
+        partial.movieLibraryPath.trim() || DEFAULT_MOVIE_LIBRARY_PATH,
+      );
+    }
     if (partial.metadataProviders !== undefined) {
       const merged = mergeMetadataProvidersPatch(
         this.getMetadataProvidersStored(),
@@ -206,6 +222,16 @@ export class SettingsService implements OnModuleInit {
       this.appConfig.clearLibraryPathsCache();
     }
     return this.get();
+  }
+
+  private seedMovieLibraryPath(): void {
+    const row = this.db.raw
+      .prepare(`SELECT value FROM app_settings WHERE key = ?`)
+      .get(SETTING_MOVIE_LIBRARY_PATH) as { value: string } | undefined;
+    if (row?.value?.trim()) {
+      return;
+    }
+    this.setOptionalString(SETTING_MOVIE_LIBRARY_PATH, DEFAULT_MOVIE_LIBRARY_PATH);
   }
 
   private seedLibraryPathsFromLegacy(): void {

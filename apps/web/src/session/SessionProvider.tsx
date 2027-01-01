@@ -16,7 +16,13 @@ import {
   WsServerMessage,
 } from '@karaokej/shared';
 import { api, emptySession, wsUrl } from '../api';
-import { planSourceSwap, resolveAudioSrc } from '../audio/resolveAudioSrc';
+import {
+  isMovieTrack,
+  movieUrl,
+  planSourceSwap,
+  resolveAudioSrc,
+} from '../audio/resolveAudioSrc';
+import type { VideoPlaybackMode } from '@karaokej/shared';
 import { getKaraokeEngine } from '../audio/karaokeEngine';
 import {
   crossfadeGains,
@@ -85,6 +91,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [lyrics, setLyrics] = useState<LyricsDto | null>(null);
   const audioARef = useRef<HTMLAudioElement | null>(null);
   const audioBRef = useRef<HTMLAudioElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const movieModeRef = useRef<VideoPlaybackMode>('direct');
+  const movieStartMsRef = useRef(0);
+  const lastMoviePartRef = useRef<number | null>(null);
   const primaryIsARef = useRef(true);
   const karaokeEngineRef = useRef(getKaraokeEngine());
   const lastSeekSeq = useRef(-1);
@@ -104,7 +114,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const isPlayer = state.playback.playerClientId === clientId;
   const currentTrack = state.playback.currentTrack;
 
-  const getPrimary = useCallback((): HTMLAudioElement | null => {
+  const getPrimary = useCallback((): HTMLMediaElement | null => {
+    if (isMovieTrack(stateRef.current.playback.currentTrack)) {
+      return videoRef.current;
+    }
     return primaryIsARef.current ? audioARef.current : audioBRef.current;
   }, []);
 
@@ -205,6 +218,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (isMovieTrack(session.playback.currentTrack)) {
+      return;
+    }
+
     const enabledSeconds = session.settings.crossfadeSeconds;
     const trackDurationMs = session.playback.currentTrack?.durationMs ?? 0;
     const durationMs = seekBarDurationLabelMs({
@@ -228,6 +245,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
 
     const nextItem = nextQueueItem(session.queue, session.playback.currentQueueItemId);
+    if (nextItem && isMovieTrack(nextItem.track)) {
+      return;
+    }
     if (
       shouldStartCrossfade({
         enabledSeconds,
@@ -383,7 +403,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    if (!currentTrack) {
+    if (!currentTrack || isMovieTrack(currentTrack)) {
       setLyrics(null);
       return;
     }
@@ -411,14 +431,102 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!isPlayer || !currentTrack) {
       cancelCrossfade();
       primary.pause();
+      videoRef.current?.pause();
       if (!isPlayer) {
         primary.removeAttribute('src');
         primary.load();
+        videoRef.current?.removeAttribute('src');
+        videoRef.current?.load();
         clearIncomingElement(getIncoming());
       }
       setPositionMs(state.playback.positionMs);
       return;
     }
+
+    if (isMovieTrack(currentTrack)) {
+      cancelCrossfade();
+      audioARef.current?.pause();
+      audioBRef.current?.pause();
+      const video = videoRef.current;
+      if (!video) {
+        return;
+      }
+      const partIndex = state.playback.partIndex ?? 0;
+      const identityChanged =
+        lastTrackId.current !== currentTrack.id ||
+        lastMoviePartRef.current !== partIndex;
+      let mode: VideoPlaybackMode = movieModeRef.current;
+      if (identityChanged || lastAppliedSrc.current == null) {
+        try {
+          const info = await api.moviePlayback(currentTrack.id, partIndex);
+          mode = info.mode;
+        } catch {
+          mode = 'transcode';
+        }
+        if (generation !== applyGenerationRef.current) {
+          return;
+        }
+      }
+      movieModeRef.current = mode;
+      const seekChanged = lastSeekSeq.current !== state.playback.seekSeq;
+      const startMs =
+        mode === 'transcode' && (identityChanged || seekChanged)
+          ? state.playback.positionMs
+          : movieStartMsRef.current;
+      const nextSrc = movieUrl(
+        currentTrack,
+        partIndex,
+        mode === 'transcode' ? startMs : 0,
+      );
+      const shouldReload =
+        identityChanged ||
+        lastAppliedSrc.current !== nextSrc ||
+        (seekChanged && mode === 'transcode');
+      if (shouldReload) {
+        lastTrackId.current = currentTrack.id;
+        lastMoviePartRef.current = partIndex;
+        lastAppliedSrc.current = nextSrc;
+        lastSeekSeq.current = state.playback.seekSeq;
+        movieStartMsRef.current = mode === 'transcode' ? startMs : 0;
+        applyingRemote.current = true;
+        video.src = nextSrc;
+        video.load();
+      }
+      if (mode !== 'transcode' && (identityChanged || seekChanged)) {
+        const seekTo = state.playback.positionMs / 1000;
+        const applySeek = () => {
+          try {
+            video.currentTime = seekTo;
+          } catch {
+            /* not ready */
+          }
+        };
+        if (video.readyState >= 1) {
+          applySeek();
+        } else {
+          video.addEventListener('loadedmetadata', applySeek, { once: true });
+        }
+      }
+      lastSeekSeq.current = state.playback.seekSeq;
+      video.volume = state.playback.volume;
+      if (state.playback.status === 'playing') {
+        try {
+          await video.play();
+        } catch {
+          /* autoplay may be blocked until a click */
+        }
+      } else {
+        video.pause();
+      }
+      applyingRemote.current = false;
+      setPositionMs(
+        (mode === 'transcode' ? movieStartMsRef.current : 0) +
+          video.currentTime * 1000,
+      );
+      return;
+    }
+
+    videoRef.current?.pause();
 
     const trackChanged = lastTrackId.current !== currentTrack.id;
     const seekChanged = lastSeekSeq.current !== state.playback.seekSeq;
@@ -441,7 +549,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
       clearIncomingElement(newIncoming);
       crossfadeRef.current = null;
-      karaokeEngineRef.current.bind(newPrimary);
+      if (newPrimary instanceof HTMLAudioElement) {
+        karaokeEngineRef.current.bind(newPrimary);
+      }
 
       lastTrackId.current = currentTrack.id;
       lastAppliedSrc.current = resolveAudioSrc(currentTrack, state.karaoke);
@@ -573,13 +683,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     applyCrossfadeVolumes,
     cancelCrossfade,
     clearIncomingElement,
-    currentTrack,
+    currentTrack?.audioVersion,
+    currentTrack?.id,
+    currentTrack?.mediaKind,
     getIncoming,
     getPrimary,
     isPlayer,
     maybeUpdateCrossfade,
     state.karaoke,
-    state.playback,
+    state.playback.partIndex,
+    state.playback.playerClientId,
+    state.playback.seekSeq,
+    state.playback.status,
+    state.playback.volume,
     swapPrimaryIncoming,
   ]);
 
@@ -596,10 +712,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const primary = getPrimary();
     const engine = karaokeEngineRef.current;
-    if (primary) {
+    if (primary && !isMovieTrack(currentTrack) && primary instanceof HTMLAudioElement) {
       engine.bind(primary);
     }
-    if (isPlayer) {
+    if (isPlayer && !isMovieTrack(currentTrack)) {
       engine.applyState(state.karaoke, currentTrack);
     }
   }, [currentTrack, getPrimary, isPlayer, state.karaoke]);
@@ -611,8 +727,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const elements = [audioARef.current, audioBRef.current].filter(
-      (element): element is HTMLAudioElement => element != null,
+    const elements = [audioARef.current, audioBRef.current, videoRef.current].filter(
+      (element): element is HTMLMediaElement => element != null,
     );
     if (elements.length === 0) {
       return;
@@ -620,7 +736,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const isPrimaryEvent = (event: Event) => event.target === getPrimary();
 
-    const applyPrimaryDuration = (primary: HTMLAudioElement | null) => {
+    const applyPrimaryDuration = (primary: HTMLMediaElement | null) => {
       if (!primary || !isPlayer || !Number.isFinite(primary.duration) || primary.duration <= 0) {
         liveAudioDurationMsRef.current = 0;
         setLiveAudioDurationMs(0);
@@ -639,7 +755,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!primary) {
         return;
       }
-      setPositionMs(primary.currentTime * 1000);
+      const offset = isMovieTrack(stateRef.current.playback.currentTrack)
+        ? movieStartMsRef.current
+        : 0;
+      setPositionMs(offset + primary.currentTime * 1000);
       maybeUpdateCrossfade();
     };
     const syncDuration = (event: Event) => {
@@ -696,7 +815,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!primary || primary.paused || applyingRemote.current) {
         return;
       }
-      void api.checkpoint(Math.round(primary.currentTime * 1000), clientId);
+      const offset = isMovieTrack(stateRef.current.playback.currentTrack)
+        ? movieStartMsRef.current
+        : 0;
+      void api.checkpoint(Math.round(offset + primary.currentTime * 1000), clientId);
     }, 1000);
     return () => {
       if (checkpointTimer.current) {
@@ -729,6 +851,42 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     <SessionContext.Provider value={value}>
       <audio ref={audioARef} preload="metadata" />
       <audio ref={audioBRef} preload="metadata" hidden />
+      <div
+        className="player-video-stage"
+        hidden={!isPlayer || !isMovieTrack(state.playback.currentTrack)}
+      >
+        <video
+          ref={videoRef}
+          className="player-video"
+          playsInline
+          preload="metadata"
+          onDoubleClick={(event) => {
+            const node = event.currentTarget;
+            if (document.fullscreenElement) {
+              void document.exitFullscreen();
+              return;
+            }
+            void node.requestFullscreen?.();
+          }}
+        />
+        <button
+          type="button"
+          className="player-video-fullscreen"
+          onClick={() => {
+            const node = videoRef.current;
+            if (!node) {
+              return;
+            }
+            if (document.fullscreenElement) {
+              void document.exitFullscreen();
+              return;
+            }
+            void node.requestFullscreen?.();
+          }}
+        >
+          Fullscreen
+        </button>
+      </div>
       {children}
     </SessionContext.Provider>
   );

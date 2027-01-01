@@ -75,6 +75,18 @@ describe('formatTrackSubtitle', () => {
       }),
     ).toBe('Unknown artist · Rock');
   });
+
+  it('shows year and genres for movies without an artist', () => {
+    expect(
+      formatTrackSubtitle({
+        artist: null,
+        album: null,
+        year: 1979,
+        genres: ['Sci-Fi', 'Horror'],
+        mediaKind: 'movie',
+      }),
+    ).toBe('1979 · Sci-Fi, Horror');
+  });
 });
 
 describe('karaokeStemBadge', () => {

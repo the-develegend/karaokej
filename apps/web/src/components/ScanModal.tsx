@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { JobStatusDto, LibraryStatusDto } from '@karaokej/shared';
+import { JobStatusDto, LibraryStatusDto, MediaKind } from '@karaokej/shared';
 import { formatRelativeScanTime } from '../format';
 import { ModalDialog } from './ModalDialog';
 import { ProcessingText } from './ProcessingText';
@@ -12,7 +12,7 @@ interface ScanModalProps {
   download: JobStatusDto;
   covers: JobStatusDto;
   onClose: () => void;
-  onScan: () => void;
+  onScan: (mediaKinds?: MediaKind[]) => void;
   onRefreshScan: () => void;
   onFetchLyrics: () => void;
   onCreateThumbnails: () => void;
@@ -44,13 +44,31 @@ export function ScanModal({
       panelClassName="scan-modal-panel"
     >
       <div className="scan-modal-actions">
-        <button
-          type="button"
-          disabled={!scan.running && !status?.libraryConfigured}
-          onClick={onScan}
-        >
-          {scan.running ? 'Cancel scan' : 'Scan library'}
-        </button>
+        {scan.running ? (
+          <button type="button" onClick={() => onScan()}>
+            Cancel scan
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={!status?.libraryConfigured}
+              onClick={() => onScan(['audio', 'movie'])}
+            >
+              Scan library
+            </button>
+            <button
+              type="button"
+              disabled={!status?.libraryConfigured}
+              onClick={() => onScan(['audio'])}
+            >
+              Scan audio
+            </button>
+            <button type="button" onClick={() => onScan(['movie'])}>
+              Scan movies
+            </button>
+          </>
+        )}
         {scan.running ? (
           <button type="button" onClick={onRefreshScan}>
             Check scan

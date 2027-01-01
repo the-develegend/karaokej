@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import { FiPause, FiPlay, FiX } from 'react-icons/fi';
 import { TrackDto } from '@karaokej/shared';
+import { isMovieTrack } from '../audio/resolveAudioSrc';
 import { formatDuration } from '../format';
 import { CoverArt } from './CoverArt';
 import { IconMenu } from './IconMenu';
@@ -71,7 +72,7 @@ export function WorkspaceTrackRow({
         >
           <FiX aria-hidden />
         </button>
-        {onManageTags ? (
+        {onManageTags && !isMovieTrack(track) ? (
           <div onPointerDown={(event) => event.stopPropagation()}>
             <IconMenu
               ariaLabel={`Actions for ${track.title}`}

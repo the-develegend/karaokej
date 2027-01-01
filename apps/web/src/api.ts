@@ -42,6 +42,7 @@ import {
   TrackMovePreviewDto,
   TrackPageDto,
   TrackPathDto,
+  MoviePlaybackInfoDto,
   YoutubeDownloadResultDto,
   YoutubeSearchResultDto,
   defaultKaraokeState,
@@ -194,12 +195,14 @@ export const api = {
     hideDuplicates = false,
     tagNames: string[] = [],
     sort: LibrarySort = 'relevance',
+    mediaKind: 'audio' | 'movie' = 'audio',
   ) => {
     const params = new URLSearchParams({
       q,
       page: String(page),
       limit: String(limit),
       sort,
+      mediaKind,
     });
     if (minRating > 0) {
       params.set('minRating', String(minRating));
@@ -424,6 +427,10 @@ export const api = {
     request<QueueItemDto[]>('/api/queue/shuffle', { method: 'POST' }),
   play: () => request('/api/playback/play', { method: 'POST' }),
   pause: () => request('/api/playback/pause', { method: 'POST' }),
+  moviePlayback: (trackId: number, part = 0) =>
+    request<MoviePlaybackInfoDto>(
+      `/api/tracks/${trackId}/playback?part=${part}`,
+    ),
   seek: (positionMs: number) =>
     request('/api/playback/seek', {
       method: 'POST',
@@ -596,6 +603,7 @@ export const emptySession: SessionStateDto = {
     playerClientId: null,
     seekSeq: 0,
     loopQueue: false,
+    partIndex: 0,
   },
   queue: [],
   jobs: {
@@ -646,6 +654,7 @@ export const emptySession: SessionStateDto = {
     demucsPath: '',
     libraryPaths: [],
     mainLibraryPath: null,
+    movieLibraryPath: '/mnt/b',
   },
   karaoke: defaultKaraokeState(),
 };

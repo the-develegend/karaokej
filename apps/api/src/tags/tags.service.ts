@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { stat } from 'node:fs/promises';
 import {
+  isAudioFormat,
   ImportTagsResultDto,
   ManagedTagDto,
   MAX_MANAGED_TAGS,
@@ -306,6 +307,9 @@ export class TagsService {
     const absolute = this.config.resolveUnderLibrary(track.relative_path);
     if (!absolute) {
       throw new BadRequestException('Track path is outside the music library');
+    }
+    if (!isAudioFormat(track.format) || track.media_kind === 'movie') {
+      throw new BadRequestException('Tags can only be written to song files');
     }
     await writeMoodsToFile(absolute, track.format, values);
     const info = await stat(absolute);

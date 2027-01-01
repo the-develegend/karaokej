@@ -23,6 +23,25 @@ export function audioUrl(track: TrackDto): string {
   return `/api/tracks/${track.id}/audio?v=${track.audioVersion}`;
 }
 
+export function movieUrl(
+  track: TrackDto,
+  partIndex: number,
+  startMs = 0,
+): string {
+  const params = new URLSearchParams({
+    part: String(partIndex),
+    v: String(track.audioVersion),
+  });
+  if (startMs > 0) {
+    params.set('startMs', String(Math.floor(startMs)));
+  }
+  return `/api/tracks/${track.id}/media?${params}`;
+}
+
+export function isMovieTrack(track: TrackDto | null | undefined): boolean {
+  return track?.mediaKind === 'movie';
+}
+
 export interface SourceSwapPlan {
   shouldSwap: boolean;
   restoreTo: number | null;

@@ -6,6 +6,7 @@ import { createMockSeparation } from '../test/mock-separation';
 import {
   createMockLibraryConfig,
   createMockLibrarySettings,
+  createMockMovieScan,
 } from '../test/mock-library-deps';
 import { createTestDb, insertTrack, TestDbService } from '../test/test-db';
 import { albumKeyForTrackRow } from './library-albums';
@@ -23,6 +24,7 @@ describe('LibraryService.searchAlbums', () => {
       createMockSession(db),
       createMockSeparation(),
       createMockLibrarySettings() as never,
+      createMockMovieScan() as never,
     );
   });
 

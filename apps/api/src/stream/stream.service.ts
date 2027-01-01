@@ -22,6 +22,9 @@ export class StreamService {
     if (!track) {
       throw new NotFoundException('Track not found');
     }
+    if (track.media_kind === 'movie') {
+      throw new NotFoundException('Use the movie media endpoint for video files');
+    }
     this.library.backfillDurationIfMissing(trackId);
     const absolute = this.config.resolveUnderLibrary(track.relative_path);
     if (!absolute) {

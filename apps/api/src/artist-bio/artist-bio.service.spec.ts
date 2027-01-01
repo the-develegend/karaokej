@@ -6,6 +6,7 @@ import { createMockSeparation } from '../test/mock-separation';
 import {
   createMockLibraryConfig,
   createMockLibrarySettings,
+  createMockMovieScan,
 } from '../test/mock-library-deps';
 import { createTestDb, insertTrack, TestDbService } from '../test/test-db';
 import { AudioDbClient } from './audiodb.client';
@@ -36,6 +37,7 @@ describe('ArtistBioService', () => {
       session,
       createMockSeparation(),
       createMockLibrarySettings() as never,
+      createMockMovieScan() as never,
     );
     audiodb = {
       lookupArtistByMbid: vi.fn(),

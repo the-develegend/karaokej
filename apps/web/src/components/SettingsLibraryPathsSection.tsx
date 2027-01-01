@@ -14,6 +14,8 @@ export function SettingsLibraryPathsSection() {
   const [saving, setSaving] = useState(false);
   const [rebasing, setRebasing] = useState(false);
   const [manualPath, setManualPath] = useState('');
+  const [moviePath, setMoviePath] = useState(state.settings.movieLibraryPath);
+  const [savingMovies, setSavingMovies] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,6 +25,10 @@ export function SettingsLibraryPathsSection() {
       state.settings.mainLibraryPath ?? state.settings.libraryPaths[0] ?? null,
     );
   }, [state.settings.libraryPaths, state.settings.mainLibraryPath]);
+
+  useEffect(() => {
+    setMoviePath(state.settings.movieLibraryPath);
+  }, [state.settings.movieLibraryPath]);
 
   const loadLibraryStatus = useCallback(() => {
     void api.libraryStatus().then(setLibraryStatus).catch(() => {
@@ -235,6 +241,48 @@ export function SettingsLibraryPathsSection() {
           <Link to="/">scan the library</Link> from the main page.
         </p>
       ) : null}
+
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSavingMovies(true);
+          setError(null);
+          setMessage(null);
+          void api
+            .patchSettings({ movieLibraryPath: moviePath.trim() || '/mnt/b' })
+            .then(() => setMessage('Movies folder saved.'))
+            .catch((err) =>
+              setError(err instanceof Error ? err.message : String(err)),
+            )
+            .finally(() => setSavingMovies(false));
+        }}
+      >
+        <p className="settings-copy">
+          Movies are scanned from a separate folder. The default is{' '}
+          <code>/mnt/b</code>, the mounted Windows Movies share. This path is
+          not added to the music library folders.
+        </p>
+        <div className="setup-manual">
+          <input
+            type="text"
+            className="setup-input"
+            value={moviePath}
+            onChange={(event) => setMoviePath(event.target.value)}
+            placeholder="/mnt/b"
+            aria-label="Movies folder path"
+          />
+          <button
+            type="submit"
+            className="primary"
+            disabled={
+              savingMovies ||
+              moviePath.trim() === (state.settings.movieLibraryPath ?? '')
+            }
+          >
+            {savingMovies ? 'Saving…' : 'Save movies folder'}
+          </button>
+        </div>
+      </form>
     </section>
   );
 }

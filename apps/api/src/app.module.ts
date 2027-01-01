@@ -18,6 +18,8 @@ import { QueueService } from './queue/queue.service';
 import { LyricsService } from './lyrics/lyrics.service';
 import { LrclibClient } from './lyrics/lrclib.client';
 import { StreamService } from './stream/stream.service';
+import { MovieScanService } from './movies/movie-scan.service';
+import { VideoStreamService } from './movies/video-stream.service';
 import { SettingsService } from './settings/settings.service';
 import { SettingsController } from './settings/settings.controller';
 import { ToolCheckService } from './settings/tool-check.service';
@@ -86,6 +88,8 @@ import { AcoustIdMetadataClient } from './metadata-search/acoustid.client';
     LyricsService,
     LrclibClient,
     StreamService,
+    MovieScanService,
+    VideoStreamService,
     SettingsService,
     ToolCheckService,
     ToolPathsStatusService,

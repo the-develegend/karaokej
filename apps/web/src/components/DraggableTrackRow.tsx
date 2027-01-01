@@ -3,6 +3,7 @@ import { FiFolderMinus, FiMove, FiPause, FiPlay, FiTag } from 'react-icons/fi';
 import { TrackDto } from '@karaokej/shared';
 import { api } from '../api';
 import { trackDragId } from '../dnd/dragIds';
+import { isMovieTrack } from '../audio/resolveAudioSrc';
 import { formatDuration, karaokeStemBadge } from '../format';
 import { useSession } from '../session/SessionProvider';
 import { CoverArt } from './CoverArt';
@@ -57,8 +58,9 @@ export function DraggableTrackRow({
     data: { kind: 'track', track, trackIds: batchTrackIds },
   });
   const showDragging = isDragging || batchDragging;
-  const stemBadge = karaokeStemBadge(track.karaokeStemStatus);
-  const tagsPending = track.metadataStatus === 'pending';
+  const movie = isMovieTrack(track);
+  const stemBadge = movie ? null : karaokeStemBadge(track.karaokeStemStatus);
+  const tagsPending = !movie && track.metadataStatus === 'pending';
   const PlacementIcon =
     track.libraryPlacement === 'outside_main'
       ? FiFolderMinus
@@ -134,16 +136,18 @@ export function DraggableTrackRow({
         title="Drag to add to queue"
         showTrackNo={showTrackNo}
         onApplySearchTerm={onApplySearchTerm}
-        onOpenAlbum={onOpenAlbum}
+        onOpenAlbum={movie ? undefined : onOpenAlbum}
         {...listeners}
       />
       <div className="track-meta">
+        {movie ? null : (
         <LyricStatusBadge
           status={track.lyricStatus}
           fetching={fetching}
           onFetch={() => onFetchLyrics(track.id)}
         />
-        {PlacementIcon && placementTitle && placementLabel ? (
+        )}
+        {!movie && PlacementIcon && placementTitle && placementLabel ? (
           <button
             type="button"
             className="status-icon warn"
@@ -197,21 +201,25 @@ export function DraggableTrackRow({
         <IconMenu
           ariaLabel={`Actions for ${track.title}`}
           items={[
-            {
-              id: 'edit-metadata',
-              label: 'Edit metadata',
-              onSelect: () => onEditMetadata(track),
-            },
-            {
-              id: 'manage-tags',
-              label: 'Manage tags',
-              onSelect: () => onManageTags(track),
-            },
-            {
-              id: 'artist-bio',
-              label: 'Artist bio',
-              onSelect: () => onShowCover(track),
-            },
+            ...(movie
+              ? []
+              : [
+                  {
+                    id: 'edit-metadata',
+                    label: 'Edit metadata',
+                    onSelect: () => onEditMetadata(track),
+                  },
+                  {
+                    id: 'manage-tags',
+                    label: 'Manage tags',
+                    onSelect: () => onManageTags(track),
+                  },
+                  {
+                    id: 'artist-bio',
+                    label: 'Artist bio',
+                    onSelect: () => onShowCover(track),
+                  },
+                ]),
             {
               id: 'copy-file-path',
               label: 'Copy file path',
@@ -226,7 +234,7 @@ export function DraggableTrackRow({
                   },
                 ]
               : []),
-            ...(track.karaokeStemStatus === 'ready'
+            ...(!movie && track.karaokeStemStatus === 'ready'
               ? [
                   {
                     id: 'remove-ai-stem',
@@ -235,12 +243,16 @@ export function DraggableTrackRow({
                   },
                 ]
               : []),
-            {
-              id: 'delete-file',
-              label: 'Delete file',
-              variant: 'danger' as const,
-              onSelect: () => onDeleteFile(track),
-            },
+            ...(movie
+              ? []
+              : [
+                  {
+                    id: 'delete-file',
+                    label: 'Delete file',
+                    variant: 'danger' as const,
+                    onSelect: () => onDeleteFile(track),
+                  },
+                ]),
           ]}
         />
       </div>
