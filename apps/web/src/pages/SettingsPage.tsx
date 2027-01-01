@@ -167,7 +167,7 @@ export function SettingsPage() {
         <SettingsGroup title="Star rating colors">
           <section className="settings-panel">
             <p className="settings-copy">
-              Rating ranges are fixed. Adjust the four colors used for library stars.
+              Rating ranges are fixed. Adjust the four colors used for rating numbers.
             </p>
             <ul className="settings-color-list">
               {RATING_COLOR_FIELDS.map(({ key, label, ranges }) => (
@@ -183,7 +183,7 @@ export function SettingsPage() {
                       onChange={(event) =>
                         handleRatingColorChange(key, event.target.value)
                       }
-                      aria-label={`${label} star color`}
+                      aria-label={`${label} rating color`}
                     />
                   </label>
                 </li>
