@@ -117,6 +117,7 @@ export class SessionService implements OnModuleDestroy {
       playerClientId: row.player_client_id,
       seekSeq: row.seek_seq,
       loopQueue: Boolean(row.loop_queue),
+      loopTrack: Boolean(row.loop_track),
       partIndex: row.part_index ?? 0,
     };
   }

@@ -505,6 +505,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ enabled }),
     }),
+  setLoopTrack: (enabled: boolean) =>
+    request('/api/playback/loop-track', {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    }),
   ended: (clientId: string) =>
     request('/api/playback/ended', {
       method: 'POST',
@@ -660,6 +665,7 @@ export const emptySession: SessionStateDto = {
     playerClientId: null,
     seekSeq: 0,
     loopQueue: false,
+    loopTrack: false,
     partIndex: 0,
   },
   queue: [],

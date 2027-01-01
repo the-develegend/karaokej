@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import {
@@ -35,7 +36,16 @@ import {
   type CrossfadeState,
 } from '../player/crossfade';
 import { seekBarDurationLabelMs } from '../player/seekBar';
+import {
+  didMediaLoopWrap,
+  shouldSkipLoopRestartSeek,
+  shouldUseNativeTrackLoop,
+} from '../player/loopTrack';
 import { MovieVideoStage } from '../components/MovieVideoStage';
+import {
+  createPlaybackClockStore,
+  type PlaybackClockStore,
+} from './playbackClock';
 
 const CLIENT_KEY = 'karaokej.clientId';
 
@@ -68,8 +78,6 @@ interface SessionContextValue {
   clientId: string;
   state: SessionStateDto;
   isPlayer: boolean;
-  positionMs: number;
-  liveAudioDurationMs: number;
   lyrics: LyricsDto | null;
   connected: boolean;
   moviePlayback: MoviePlaybackInfoDto | null;
@@ -79,7 +87,13 @@ interface SessionContextValue {
   setMovieSubtitleId: (id: string | null) => void;
 }
 
+interface PlaybackClockValue {
+  positionMs: number;
+  liveAudioDurationMs: number;
+}
+
 const SessionContext = createContext<SessionContextValue | null>(null);
+const PlaybackClockStoreContext = createContext<PlaybackClockStore | null>(null);
 
 export function useSession(): SessionContextValue {
   const value = useContext(SessionContext);
@@ -89,12 +103,21 @@ export function useSession(): SessionContextValue {
   return value;
 }
 
+export function usePlaybackClock(): PlaybackClockValue {
+  const store = useContext(PlaybackClockStoreContext);
+  if (!store) {
+    throw new Error('usePlaybackClock must be used within SessionProvider');
+  }
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const clientId = useMemo(getClientId, []);
   const [state, setState] = useState<SessionStateDto>(emptySession);
   const [connected, setConnected] = useState(false);
-  const [positionMs, setPositionMs] = useState(0);
-  const [liveAudioDurationMs, setLiveAudioDurationMs] = useState(0);
+  const clockStore = useMemo(() => createPlaybackClockStore(), []);
+  const setPositionMs = clockStore.setPosition;
+  const setLiveAudioDurationMs = clockStore.setDuration;
   const [lyrics, setLyrics] = useState<LyricsDto | null>(null);
   const [moviePlayback, setMoviePlayback] = useState<MoviePlaybackInfoDto | null>(
     null,
@@ -120,16 +143,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const lastSeekSeq = useRef(-1);
   const lastTrackId = useRef<number | null>(null);
   const lastAppliedSrc = useRef<string | null>(null);
+  const lastMediaTimeSec = useRef(0);
+  const loopRestartSent = useRef(false);
+  const positionRaf = useRef<number | null>(null);
   const applyingRemote = useRef(false);
   const checkpointTimer = useRef<number | null>(null);
   const crossfadeRef = useRef<CrossfadeState | null>(null);
   const pendingPromoteRef = useRef(false);
   const applyGenerationRef = useRef(0);
   const stateRef = useRef(state);
-  const liveAudioDurationMsRef = useRef(liveAudioDurationMs);
+  const liveAudioDurationMsRef = useRef(0);
 
   stateRef.current = state;
-  liveAudioDurationMsRef.current = liveAudioDurationMs;
 
   const isPlayer = state.playback.playerClientId === clientId;
   const currentTrack = state.playback.currentTrack;
@@ -253,6 +278,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
 
     if (isMovieTrack(session.playback.currentTrack)) {
+      return;
+    }
+
+    if (session.playback.loopTrack) {
+      if (crossfadeRef.current?.active) {
+        cancelCrossfade();
+      }
       return;
     }
 
@@ -473,6 +505,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         videoRef.current?.load();
         clearIncomingElement(getIncoming());
       }
+      clockStore.setDuration(0);
       setPositionMs(state.playback.positionMs);
       return;
     }
@@ -569,7 +602,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       } else if (streamChanged) {
         lastMovieStreamEpochRef.current = movieStreamEpochRef.current;
       }
-      if (mode !== 'transcode' && (identityChanged || seekChanged || streamChanged)) {
+      const skipMovieLoopRestartSeek = shouldSkipLoopRestartSeek({
+        loopTrack: state.playback.loopTrack,
+        trackChanged: identityChanged,
+        positionMs: state.playback.positionMs,
+        currentTimeSec: video.currentTime,
+        paused: video.paused,
+      });
+      if (
+        mode !== 'transcode' &&
+        (identityChanged || seekChanged || streamChanged) &&
+        !skipMovieLoopRestartSeek
+      ) {
         const seekTo =
           (streamChanged && !identityChanged && !seekChanged
             ? livePositionMs
@@ -589,6 +633,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       lastSeekSeq.current = state.playback.seekSeq;
       video.volume = state.playback.volume;
+      const nativeLoop = shouldUseNativeTrackLoop({
+        loopTrack: state.playback.loopTrack,
+        mediaKind: currentTrack.mediaKind,
+        partCount: currentTrack.partCount,
+      });
+      video.loop = nativeLoop;
+      video.preload = nativeLoop ? 'auto' : 'metadata';
       if (state.playback.status === 'playing') {
         try {
           await video.play();
@@ -696,9 +747,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const needsSeek = trackChanged || seekChanged;
     const restoreTo =
       !trackChanged && swapPlan.shouldSwap ? swapPlan.restoreTo : null;
-    const seekTargetSec = needsSeek ? state.playback.positionMs / 1000 : restoreTo;
+    const skipLoopRestartSeek = shouldSkipLoopRestartSeek({
+      loopTrack: state.playback.loopTrack,
+      trackChanged,
+      positionMs: state.playback.positionMs,
+      currentTimeSec: primary.currentTime,
+      paused: primary.paused,
+    });
+    const seekTargetSec = skipLoopRestartSeek
+      ? null
+      : needsSeek
+        ? state.playback.positionMs / 1000
+        : restoreTo;
 
-    if (primary.readyState < 1 && (sourceChanging || needsSeek)) {
+    if (primary.readyState < 1 && (sourceChanging || needsSeek) && !skipLoopRestartSeek) {
       await new Promise<void>((resolve) => {
         const finish = () => {
           primary.removeEventListener('loadedmetadata', finish);
@@ -722,7 +784,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       applyingRemote.current = false;
       setPositionMs(primary.currentTime * 1000);
       maybeUpdateCrossfade();
+    } else if (skipLoopRestartSeek) {
+      applyingRemote.current = false;
+      setPositionMs(primary.currentTime * 1000);
     }
+
+    const nativeLoop = shouldUseNativeTrackLoop({
+      loopTrack: state.playback.loopTrack,
+      mediaKind: currentTrack.mediaKind,
+      partCount: currentTrack.partCount,
+    });
+    primary.loop = nativeLoop;
+    primary.preload = nativeLoop ? 'auto' : 'metadata';
 
     if (!crossfadeRef.current?.active) {
       primary.volume = state.playback.volume;
@@ -769,8 +842,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     getIncoming,
     getPrimary,
     isPlayer,
+    clockStore,
     maybeUpdateCrossfade,
     state.karaoke,
+    state.playback.loopTrack,
     state.playback.partIndex,
     state.playback.playerClientId,
     state.playback.seekSeq,
@@ -785,10 +860,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [applyPlayback]);
 
   useEffect(() => {
-    if (state.settings.crossfadeSeconds <= 0) {
+    if (state.settings.crossfadeSeconds <= 0 || state.playback.loopTrack) {
       cancelCrossfade();
     }
-  }, [cancelCrossfade, state.settings.crossfadeSeconds]);
+  }, [cancelCrossfade, state.playback.loopTrack, state.settings.crossfadeSeconds]);
 
   useEffect(() => {
     const primary = getPrimary();
@@ -839,8 +914,39 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const offset = isMovieTrack(stateRef.current.playback.currentTrack)
         ? movieStartMsRef.current
         : 0;
-      setPositionMs(offset + primary.currentTime * 1000);
-      maybeUpdateCrossfade();
+      const currentTimeSec = primary.currentTime;
+      if (currentTimeSec > 1) {
+        loopRestartSent.current = false;
+      }
+      if (
+        shouldUseNativeTrackLoop({
+          loopTrack: stateRef.current.playback.loopTrack,
+          mediaKind: stateRef.current.playback.currentTrack?.mediaKind,
+          partCount: stateRef.current.playback.currentTrack?.partCount,
+        }) &&
+        didMediaLoopWrap({
+          previousTimeSec: lastMediaTimeSec.current,
+          currentTimeSec,
+          durationSec: primary.duration,
+        }) &&
+        !loopRestartSent.current
+      ) {
+        loopRestartSent.current = true;
+        // Keep the wrap turn short so the media element's seek can finish.
+        queueMicrotask(() => {
+          void api.ended(clientId);
+        });
+      }
+      lastMediaTimeSec.current = currentTimeSec;
+      const nextMs = offset + currentTimeSec * 1000;
+      if (positionRaf.current != null) {
+        cancelAnimationFrame(positionRaf.current);
+      }
+      positionRaf.current = requestAnimationFrame(() => {
+        positionRaf.current = null;
+        setPositionMs(nextMs);
+        maybeUpdateCrossfade();
+      });
     };
     const syncDuration = (event: Event) => {
       if (!isPrimaryEvent(event)) {
@@ -855,7 +961,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (crossfadeRef.current?.active) {
         pendingPromoteRef.current = true;
       }
-      void api.ended(clientId);
+      const primary = getPrimary();
+      const session = stateRef.current;
+      const alreadyRestarting = loopRestartSent.current;
+      if (
+        primary &&
+        shouldUseNativeTrackLoop({
+          loopTrack: session.playback.loopTrack,
+          mediaKind: session.playback.currentTrack?.mediaKind,
+          partCount: session.playback.currentTrack?.partCount,
+        })
+      ) {
+        // Fallback if the element still fires ended instead of wrapping itself.
+        try {
+          primary.currentTime = 0;
+        } catch {
+          /* not ready */
+        }
+        void primary.play().catch(() => undefined);
+        setPositionMs(0);
+      }
+      if (!alreadyRestarting) {
+        loopRestartSent.current = true;
+        void api.ended(clientId);
+      }
     };
 
     for (const element of elements) {
@@ -867,6 +996,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     applyPrimaryDuration(getPrimary());
     return () => {
+      if (positionRaf.current != null) {
+        cancelAnimationFrame(positionRaf.current);
+        positionRaf.current = null;
+      }
       for (const element of elements) {
         element.removeEventListener('timeupdate', syncPosition);
         element.removeEventListener('seeked', syncPosition);
@@ -920,8 +1053,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clientId,
       state,
       isPlayer,
-      positionMs,
-      liveAudioDurationMs: isPlayer ? liveAudioDurationMs : 0,
       lyrics,
       connected,
       moviePlayback,
@@ -934,8 +1065,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clientId,
       state,
       isPlayer,
-      positionMs,
-      liveAudioDurationMs,
       lyrics,
       connected,
       moviePlayback,
@@ -948,21 +1077,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SessionContext.Provider value={value}>
-      <audio ref={audioARef} preload="metadata" />
-      <audio ref={audioBRef} preload="metadata" hidden />
-      <MovieVideoStage
-        hidden={!isPlayer || !isMovieTrack(state.playback.currentTrack)}
-        videoRef={videoRef}
-        track={isMovieTrack(state.playback.currentTrack) ? state.playback.currentTrack : null}
-        partIndex={state.playback.partIndex ?? 0}
-        playback={moviePlayback}
-        audioId={movieAudioId}
-        subtitleId={movieSubtitleId}
-        positionMs={positionMs}
-        onAudioChange={setMovieAudioId}
-        onSubtitleChange={setMovieSubtitleId}
-      />
-      {children}
+      <PlaybackClockStoreContext.Provider value={clockStore}>
+        <audio ref={audioARef} preload="metadata" />
+        <audio ref={audioBRef} preload="metadata" hidden />
+        <MovieVideoStage
+          hidden={!isPlayer || !isMovieTrack(state.playback.currentTrack)}
+          videoRef={videoRef}
+          track={isMovieTrack(state.playback.currentTrack) ? state.playback.currentTrack : null}
+          partIndex={state.playback.partIndex ?? 0}
+          playback={moviePlayback}
+          audioId={movieAudioId}
+          subtitleId={movieSubtitleId}
+          onAudioChange={setMovieAudioId}
+          onSubtitleChange={setMovieSubtitleId}
+        />
+        {children}
+      </PlaybackClockStoreContext.Provider>
     </SessionContext.Provider>
   );
 }

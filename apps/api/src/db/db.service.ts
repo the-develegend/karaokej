@@ -118,6 +118,11 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
         `ALTER TABLE playback_state ADD COLUMN loop_queue INTEGER NOT NULL DEFAULT 0`,
       );
     }
+    if (!playbackNames.has('loop_track')) {
+      this.db.exec(
+        `ALTER TABLE playback_state ADD COLUMN loop_track INTEGER NOT NULL DEFAULT 0`,
+      );
+    }
     if (!playbackNames.has('part_index')) {
       this.db.exec(
         `ALTER TABLE playback_state ADD COLUMN part_index INTEGER NOT NULL DEFAULT 0`,

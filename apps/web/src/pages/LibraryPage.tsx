@@ -1,5 +1,6 @@
 import {
   FormEvent,
+  memo,
   ReactNode,
   useCallback,
   useEffect,
@@ -118,7 +119,7 @@ function readStoredAlbumPage(): number {
   }
 }
 
-export function LibraryPage() {
+export const LibraryPage = memo(function LibraryPage() {
   const { state, isPlayer, clientId } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const confirmModal = useConfirmModal();
@@ -2033,7 +2034,7 @@ export function LibraryPage() {
       <PlayerBar onShowCover={setCoverTrack} />
     </div>
   );
-}
+});
 
 function LibraryExplorerPane({
   children,

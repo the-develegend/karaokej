@@ -45,6 +45,11 @@ export class PlaybackController {
     return this.playback.setLoopQueue(Boolean(body?.enabled));
   }
 
+  @Post('loop-track')
+  setLoopTrack(@Body() body: { enabled?: boolean }) {
+    return this.playback.setLoopTrack(Boolean(body?.enabled));
+  }
+
   @Post('ended')
   ended(@Body() body: { clientId?: string }) {
     return this.playback.ended(body?.clientId);

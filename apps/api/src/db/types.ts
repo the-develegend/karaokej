@@ -140,6 +140,7 @@ export interface PlaybackRow {
   player_client_id: string | null;
   seek_seq: number;
   loop_queue: number;
+  loop_track?: number;
   part_index?: number;
   updated_at: number;
 }

@@ -107,6 +107,11 @@ export class TestDbService {
       .prepare(`PRAGMA table_info(playback_state)`)
       .all() as Array<{ name: string }>;
     const playbackNames = new Set(playbackColumns.map((col) => col.name));
+    if (!playbackNames.has('loop_track')) {
+      this.raw.exec(
+        `ALTER TABLE playback_state ADD COLUMN loop_track INTEGER NOT NULL DEFAULT 0`,
+      );
+    }
     if (!playbackNames.has('part_index')) {
       this.raw.exec(
         `ALTER TABLE playback_state ADD COLUMN part_index INTEGER NOT NULL DEFAULT 0`,

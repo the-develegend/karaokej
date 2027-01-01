@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { TrackDto } from '@karaokej/shared';
 import { api } from '../api';
 import { isMovieTrack } from '../audio/resolveAudioSrc';
-import { useSession } from '../session/SessionProvider';
+import { usePlaybackClock, useSession } from '../session/SessionProvider';
 import { KaraokeBackground } from '../backgrounds/KaraokeBackground';
 import { CoverArt } from '../components/CoverArt';
 import { LyricStage } from '../components/LyricStage';
@@ -18,7 +18,8 @@ import {
 } from '../lyrics/lyricOffset';
 
 export function KaraokePage() {
-  const { state, lyrics, positionMs, isPlayer, clientId } = useSession();
+  const { state, lyrics, isPlayer, clientId } = useSession();
+  const { positionMs } = usePlaybackClock();
   const track = state.playback.currentTrack;
   const [searchingLyrics, setSearchingLyrics] = useState(false);
   const [missingLyricsTrack, setMissingLyricsTrack] = useState<TrackDto | null>(null);

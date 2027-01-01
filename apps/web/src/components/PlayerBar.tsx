@@ -9,7 +9,7 @@ import {
   FiVolume2,
   FiVolumeX,
 } from 'react-icons/fi';
-import { LuBlend } from 'react-icons/lu';
+import { LuBlend, LuRepeat1 } from 'react-icons/lu';
 import { TrackDto } from '@karaokej/shared';
 import { api } from '../api';
 import { formatDuration } from '../format';
@@ -24,7 +24,7 @@ import {
 } from '../player/seekBar';
 import { canShuffleQueue } from '../queue/canShuffleQueue';
 import { isMovieTrack } from '../audio/resolveAudioSrc';
-import { useSession, trackLabel } from '../session/SessionProvider';
+import { usePlaybackClock, useSession, trackLabel } from '../session/SessionProvider';
 import { ExistingLyricsModal } from './ExistingLyricsModal';
 import { LyricSearchModal } from './LyricSearchModal';
 import { StarRating } from './StarRating';
@@ -37,7 +37,8 @@ export function PlayerBar({
   compact?: boolean;
   onShowCover?: (track: TrackDto) => void;
 }) {
-  const { state, positionMs, liveAudioDurationMs, isPlayer } = useSession();
+  const { state, isPlayer } = useSession();
+  const { positionMs, liveAudioDurationMs } = usePlaybackClock();
   const [scrub, setScrub] = useState<number | null>(null);
   const [fetchingLyrics, setFetchingLyrics] = useState(false);
   const [lyricSearchTrack, setLyricSearchTrack] = useState<TrackDto | null>(null);
@@ -117,6 +118,8 @@ export function PlayerBar({
   const shuffleLabel = state.playback.currentQueueItemId
     ? 'Shuffle upcoming songs'
     : 'Shuffle queue';
+  const loopTrack = state.playback.loopTrack;
+  const loopTrackLabel = loopTrack ? 'Loop track on' : 'Loop track off';
 
   const commitSeek = (value: number) => {
     setScrub(null);
@@ -225,6 +228,17 @@ export function PlayerBar({
           onClick={handleShuffle}
         >
           <FiShuffle aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-pressed={loopTrack}
+          disabled={!track}
+          title={loopTrackLabel}
+          aria-label={loopTrackLabel}
+          onClick={() => void api.setLoopTrack(!loopTrack)}
+        >
+          <LuRepeat1 aria-hidden />
         </button>
         <button
           type="button"

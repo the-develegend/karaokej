@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS playback_state (
   player_client_id TEXT,
   seek_seq INTEGER NOT NULL DEFAULT 0,
   loop_queue INTEGER NOT NULL DEFAULT 0,
+  loop_track INTEGER NOT NULL DEFAULT 0,
   part_index INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );

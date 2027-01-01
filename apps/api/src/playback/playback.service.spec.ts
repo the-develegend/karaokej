@@ -31,6 +31,7 @@ describe('PlaybackService loop', () => {
     const session = createMockSession(db);
     const settings = {
       isRemovePlayedFromQueueEnabled: vi.fn(() => false),
+      patch: vi.fn(),
     };
     const separation = { ensureScheduledForCurrentQueue: vi.fn() };
     playback = new PlaybackService(
@@ -141,6 +142,63 @@ describe('PlaybackService loop', () => {
     setLoop(db, true);
 
     playback.previous();
+
+    const state = playback.get();
+    expect(state.currentQueueItemId).toBe(items[1]!.id);
+    expect(state.status).toBe('playing');
+  });
+
+  it('persists loop track toggle on playback state', () => {
+    playback.setLoopTrack(true);
+    expect(playback.get().loopTrack).toBe(true);
+    playback.setLoopTrack(false);
+    expect(playback.get().loopTrack).toBe(false);
+  });
+
+  it('turns crossfade off when loop track is enabled', () => {
+    const settings = {
+      isRemovePlayedFromQueueEnabled: vi.fn(() => false),
+      patch: vi.fn(),
+    };
+    const looping = new PlaybackService(
+      db as never,
+      createMockSession(db),
+      queue,
+      settings as never,
+      { ensureScheduledForCurrentQueue: vi.fn() } as never,
+    );
+
+    looping.setLoopTrack(true);
+
+    expect(settings.patch).toHaveBeenCalledWith({ crossfadeSeconds: 0 });
+  });
+
+  it('restarts the current track when it ends and loop track is on', () => {
+    queue.add(trackA);
+    queue.add(trackB);
+    const items = queue.list();
+    setCurrent(db, items[0]!.id);
+    db.raw
+      .prepare(`UPDATE playback_state SET loop_track = 1, position_ms = ? WHERE id = 1`)
+      .run(12_000);
+
+    playback.ended();
+
+    const state = playback.get();
+    expect(state.currentQueueItemId).toBe(items[0]!.id);
+    expect(state.positionMs).toBe(0);
+    expect(state.status).toBe('playing');
+    expect(state.seekSeq).toBeGreaterThan(0);
+  });
+
+  it('still skips to the next track when loop track is on', () => {
+    queue.add(trackA);
+    queue.add(trackB);
+    const items = queue.list();
+    setCurrent(db, items[0]!.id);
+    db.raw.prepare(`UPDATE playback_state SET loop_track = 1 WHERE id = 1`).run();
+
+    playback.skip();
 
     const state = playback.get();
     expect(state.currentQueueItemId).toBe(items[1]!.id);

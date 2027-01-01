@@ -37,7 +37,7 @@ import {
   sumQueueItemDurations,
 } from '../duration/listDuration';
 import { canShuffleQueue } from '../queue/canShuffleQueue';
-import { useSession } from '../session/SessionProvider';
+import { usePlaybackClock, useSession } from '../session/SessionProvider';
 import { PlaylistPane } from './PlaylistPane';
 import { QueueList } from './QueueList';
 import { TrackMain } from './TrackMain';
@@ -392,7 +392,8 @@ export function WorkspaceDnd({
       ? { ...playlistDetail, items: playlistItems }
       : playlistDetail;
 
-  const { state, liveAudioDurationMs } = useSession();
+  const { state } = useSession();
+  const { liveAudioDurationMs } = usePlaybackClock();
   const durationByTrackId = useMemo(() => {
     const map = new Map<number, number>();
     for (const item of queue) {
@@ -605,7 +606,7 @@ function QueuePane({
   onToggleLoopQueue: (enabled: boolean) => void;
 }) {
   const { setNodeRef } = useDroppable({ id: QUEUE_DROPPABLE });
-  const { positionMs, liveAudioDurationMs } = useSession();
+  const { positionMs, liveAudioDurationMs } = usePlaybackClock();
   const accordion = useWorkspaceAccordion();
   const shuffleEnabled = canShuffleQueue(items, currentQueueItemId);
   const shuffleLabel = currentQueueItemId

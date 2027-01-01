@@ -146,6 +146,11 @@ export class PlaybackService {
     const row = this.db.raw
       .prepare(`SELECT current_queue_item_id FROM playback_state WHERE id = 1`)
       .get() as { current_queue_item_id: number | null };
+    if (row.current_queue_item_id && this.isLoopTrackEnabled()) {
+      this.restartCurrent();
+      this.session.broadcast();
+      return this.get();
+    }
     if (
       this.settings.isRemovePlayedFromQueueEnabled() &&
       row.current_queue_item_id
@@ -226,6 +231,26 @@ export class PlaybackService {
     return Boolean(row.loop_queue);
   }
 
+  setLoopTrack(enabled: boolean): PlaybackStateDto {
+    this.db.raw
+      .prepare(
+        `UPDATE playback_state SET loop_track = ?, updated_at = ? WHERE id = 1`,
+      )
+      .run(enabled ? 1 : 0, Date.now());
+    if (enabled) {
+      this.settings.patch({ crossfadeSeconds: 0 });
+    }
+    this.session.broadcast();
+    return this.get();
+  }
+
+  isLoopTrackEnabled(): boolean {
+    const row = this.db.raw
+      .prepare(`SELECT loop_track FROM playback_state WHERE id = 1`)
+      .get() as { loop_track: number };
+    return Boolean(row.loop_track);
+  }
+
   tryLoopWrapAfterLastItem(): void {
     if (!this.isLoopQueueEnabled()) {
       return;
@@ -240,6 +265,16 @@ export class PlaybackService {
       return;
     }
     this.setCurrent(first, 'playing');
+  }
+
+  private restartCurrent(): void {
+    this.db.raw
+      .prepare(
+        `UPDATE playback_state
+         SET position_ms = 0, part_index = 0, seek_seq = seek_seq + 1, status = 'playing', updated_at = ?
+         WHERE id = 1`,
+      )
+      .run(Date.now());
   }
 
   private ensureCurrent(): PlaybackStateDto {

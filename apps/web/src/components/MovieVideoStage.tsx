@@ -19,7 +19,7 @@ import {
   seekChangeAction,
 } from '../player/seekBar';
 import { cueTextAt, parseWebVtt, type WebVttCue } from '../player/webvtt';
-import { useSession } from '../session/SessionProvider';
+import { usePlaybackClock, useSession } from '../session/SessionProvider';
 
 const FULLSCREEN_CONTROLS_HIDE_MS = 2000;
 const FULLSCREEN_JUMP_MS = 10_000;
@@ -111,7 +111,6 @@ export function MovieVideoStage({
   playback,
   audioId,
   subtitleId,
-  positionMs,
   onAudioChange,
   onSubtitleChange,
 }: {
@@ -122,11 +121,11 @@ export function MovieVideoStage({
   playback: MoviePlaybackInfoDto | null;
   audioId: string | null;
   subtitleId: string | null;
-  positionMs: number;
   onAudioChange: (id: string) => void;
   onSubtitleChange: (id: string | null) => void;
 }) {
-  const { state, liveAudioDurationMs } = useSession();
+  const { state } = useSession();
+  const { liveAudioDurationMs, positionMs } = usePlaybackClock();
   const stageRef = useRef<HTMLDivElement>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
   const fullscreenRef = useRef(false);

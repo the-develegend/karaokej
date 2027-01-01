@@ -398,6 +398,8 @@ export interface PlaybackStateDto {
   playerClientId: string | null;
   seekSeq: number;
   loopQueue: boolean;
+  /** When true, the current track restarts when it ends. */
+  loopTrack: boolean;
   /** Zero-based part index for split movies; 0 for songs and single-file movies. */
   partIndex: number;
 }

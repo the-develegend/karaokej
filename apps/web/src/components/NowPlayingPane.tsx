@@ -5,7 +5,7 @@ import { isMovieTrack } from '../audio/resolveAudioSrc';
 import { formatDuration, formatMovieLanguage } from '../format';
 import { biographyParagraphs } from '../biography/biographyParagraphs';
 import { lyricWindow } from '../lyrics/lyricWindow';
-import { useSession } from '../session/SessionProvider';
+import { usePlaybackClock, useSession } from '../session/SessionProvider';
 import { CoverPlaceholder } from './CoverPlaceholder';
 import {
   PaneAccordionTrigger,
@@ -66,7 +66,8 @@ function NowPlayingArtwork({
 export function NowPlayingPane() {
   const accordion = useWorkspaceAccordion();
   const paneOpen = accordion.isOpen('nowPlaying');
-  const { state, lyrics, positionMs } = useSession();
+  const { state, lyrics } = useSession();
+  const { positionMs } = usePlaybackClock();
   const track = state.playback.currentTrack;
   const [info, setInfo] = useState<NowPlayingDto | null>(null);
   const [bio, setBio] = useState<ArtistBioDto | null>(null);
