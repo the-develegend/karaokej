@@ -21,6 +21,7 @@ import { SettingsTagsSection } from '../components/SettingsTagsSection';
 import { SettingsLibraryPathsSection } from '../components/SettingsLibraryPathsSection';
 import { SettingsToolPathsSection } from '../components/SettingsToolPathsSection';
 import { SettingsMetadataProvidersSection } from '../components/SettingsMetadataProvidersSection';
+import { SettingsHintsSection } from '../components/SettingsHintsSection';
 import { SettingsGroup } from '../components/SettingsGroup';
 import { formatBuildDate, getBuildInfo } from '../buildInfo';
 
@@ -223,6 +224,14 @@ export function SettingsPage() {
           layout="cards-2"
         >
           <SettingsToolPathsSection savedPaths={state.settings} />
+        </SettingsGroup>
+
+        <SettingsGroup
+          title="Good to know"
+          lead="Shortcuts and features that are easy to miss."
+          layout="cards-3"
+        >
+          <SettingsHintsSection />
         </SettingsGroup>
 
         <SettingsGroup title="Help dialogs">

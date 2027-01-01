@@ -3295,6 +3295,40 @@ button.metadata-use-applied:hover:not(:disabled) {
   border-bottom: 1px solid #222230;
 }
 
+.settings-hints-title {
+  margin: 0.25rem 0 0.6rem;
+  font-size: 1.05rem;
+}
+
+.settings-hints {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.settings-hints li + li {
+  margin-top: 0.6rem;
+}
+
+.settings-hints code {
+  color: var(--text);
+  /* Naming the family twice stops browsers from shrinking monospace text. */
+  font-family: monospace, monospace;
+  font-size: 0.95em;
+}
+
+.settings-hints kbd {
+  color: var(--text);
+  font-size: 0.85em;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  background: var(--bg-raise-2);
+  font-family: inherit;
+  white-space: nowrap;
+}
+
 .settings-actions {
   display: flex;
   align-items: center;
@@ -4236,11 +4270,120 @@ button.metadata-use-applied:hover:not(:disabled) {
   border-radius: 0;
 }
 
+.player-video-stage.is-custom {
+  bottom: auto;
+  transform: none;
+  max-width: none;
+}
+
+.player-video-stage.is-custom .player-video-frame,
+.player-video-stage.is-custom .player-video {
+  width: 100%;
+}
+
+.player-video-stage.is-custom .player-video {
+  height: 100%;
+  max-height: none;
+}
+
+.player-video-frame {
+  cursor: pointer;
+}
+
+.player-video-stage.is-floating .player-video-frame {
+  touch-action: none;
+  user-select: none;
+}
+
+.player-video-stage.is-floating.is-dragging .player-video-frame {
+  cursor: grabbing;
+}
+
+.player-video-resize {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  touch-action: none;
+}
+
+.player-video-resize::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  opacity: 0;
+  border: 0 solid #fff;
+  filter: drop-shadow(0 0 2px #000);
+  transition: opacity 120ms ease;
+}
+
+.player-video-frame:hover .player-video-resize::after,
+.player-video-stage.is-dragging .player-video-resize::after {
+  opacity: 0.85;
+}
+
+.player-video-resize.is-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.player-video-resize.is-nw::after {
+  border-width: 3px 0 0 3px;
+}
+
+.player-video-resize.is-ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.player-video-resize.is-ne::after {
+  border-width: 3px 3px 0 0;
+}
+
+.player-video-resize.is-sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.player-video-resize.is-sw::after {
+  border-width: 0 0 3px 3px;
+}
+
+.player-video-resize.is-se {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+
+.player-video-resize.is-se::after {
+  border-width: 0 3px 3px 0;
+}
+
+.player-video-move,
+.player-video-reset {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.8rem;
+}
+
+.player-video-move {
+  cursor: grab;
+  touch-action: none;
+}
+
+.player-video-stage.is-dragging .player-video-move {
+  cursor: grabbing;
+}
+
 .player-video-cues {
   position: absolute;
   left: 50%;
   bottom: 0.75rem;
   transform: translateX(-50%);
+  /* Without this, left: 50% makes the text wrap at half the video's width. */
+  width: max-content;
   max-width: 90%;
   padding: 0.25rem 0.55rem;
   border-radius: 4px;
@@ -4283,6 +4426,54 @@ button.metadata-use-applied:hover:not(:disabled) {
   transition: opacity 160ms ease;
 }
 
+.player-video-overlay {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  container-type: inline-size;
+  padding: 1.6rem 1.5rem 0.6rem;
+  border-radius: 0 0 8px 8px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.82));
+  cursor: default;
+  transition: opacity 160ms ease;
+}
+
+/* Inset far enough to leave the resize corner free. */
+.player-video-close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  transition: opacity 160ms ease;
+}
+
+.player-video-close .icon-btn {
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+}
+
+.player-video-stage.controls-hidden .player-video-close,
+.player-video-stage.controls-hidden .player-video-overlay {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.player-video-overlay .player-time {
+  color: #fff;
+  font-size: 0.85rem;
+}
+
+/* Small players drop the jump buttons to leave room for the progress bar. */
+@container (max-width: 26rem) {
+  .player-video-overlay .player-video-jump {
+    display: none;
+  }
+}
+
+.player-video-stage:not(.controls-hidden):not(:fullscreen) .player-video-cues {
+  bottom: 3.9rem;
+}
+
 .player-video-transport {
   display: flex;
   align-items: center;
@@ -4303,11 +4494,29 @@ button.metadata-use-applied:hover:not(:disabled) {
 
 .player-video-menu {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .player-video-menu-btn,
 .player-video-fullscreen {
   font-size: 0.8rem;
+}
+
+/* Small players keep one row: the stream menus shrink, the other buttons do not. */
+.player-video-stage.is-custom:not(:fullscreen) .player-video-toolbar {
+  flex-wrap: nowrap;
+}
+
+.player-video-stage.is-custom:not(:fullscreen) .player-video-toolbar > button {
+  flex: none;
+}
+
+.player-video-menu-btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .player-video-menu-list {

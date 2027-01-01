@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { FiPause, FiPlay } from 'react-icons/fi';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react';
+import { FiMove, FiPause, FiPlay, FiRotateCcw, FiX } from 'react-icons/fi';
 import type {
   MovieAudioStreamDto,
   MoviePlaybackInfoDto,
@@ -18,11 +26,16 @@ import {
   seekBarMaxMs,
   seekChangeAction,
 } from '../player/seekBar';
+import { useVideoStageLayout } from '../player/useVideoStageLayout';
+import type { VideoStageCorner } from '../player/videoStageLayout';
 import { cueTextAt, parseWebVtt, type WebVttCue } from '../player/webvtt';
 import { usePlaybackClock, useSession } from '../session/SessionProvider';
 
-const FULLSCREEN_CONTROLS_HIDE_MS = 2000;
-const FULLSCREEN_JUMP_MS = 10_000;
+const CONTROLS_HIDE_MS = 3000;
+const JUMP_MS = 10_000;
+/** A single click waits this long, so a double click does not also play or pause. */
+const CLICK_DELAY_MS = 300;
+const RESIZE_CORNERS: VideoStageCorner[] = ['nw', 'ne', 'sw', 'se'];
 
 function StreamMenu({
   label,
@@ -127,6 +140,7 @@ export function MovieVideoStage({
   const { state } = useSession();
   const { liveAudioDurationMs, positionMs } = usePlaybackClock();
   const stageRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
   const fullscreenRef = useRef(false);
   const menuOpenCountRef = useRef(0);
@@ -134,8 +148,31 @@ export function MovieVideoStage({
   const pointerDownRef = useRef(false);
   const [cues, setCues] = useState<WebVttCue[]>([]);
   const [fullscreen, setFullscreen] = useState(false);
-  const [controlsVisible, setControlsVisible] = useState(true);
+  const [controlsVisible, setControlsVisible] = useState(false);
   const [scrub, setScrub] = useState<number | null>(null);
+  const [closed, setClosed] = useState(false);
+  const clickTimerRef = useRef<number | null>(null);
+  const stageHidden = hidden || closed;
+  const floating = useVideoStageLayout({
+    stageRef,
+    frameRef,
+    videoRef,
+    hidden: stageHidden,
+    fullscreen,
+  });
+
+  // A closed video comes back when playback starts again or another item is chosen.
+  // While closing, the status is still "playing", so only a change to it counts.
+  const playbackStatus = state.playback.status;
+  const queueItemId = state.playback.currentQueueItemId;
+  useEffect(() => {
+    if (playbackStatus === 'playing') {
+      setClosed(false);
+    }
+  }, [playbackStatus]);
+  useEffect(() => {
+    setClosed(false);
+  }, [queueItemId]);
   const audioStreams = playback?.audioStreams ?? [];
   const subtitleStreams = playback?.subtitleStreams ?? [];
   const selectedSubtitle =
@@ -217,25 +254,21 @@ export function MovieVideoStage({
     }
   };
 
+  // The stream menus only share a bar with the play controls in fullscreen.
+  const keepControls = () =>
+    scrubbingRef.current || (fullscreenRef.current && menuOpenCountRef.current > 0);
+
   const scheduleHideControls = () => {
     clearHideControlsTimer();
-    if (
-      !fullscreenRef.current ||
-      menuOpenCountRef.current > 0 ||
-      scrubbingRef.current
-    ) {
+    if (keepControls()) {
       return;
     }
     hideControlsTimerRef.current = window.setTimeout(() => {
       hideControlsTimerRef.current = null;
-      if (
-        fullscreenRef.current &&
-        menuOpenCountRef.current === 0 &&
-        !scrubbingRef.current
-      ) {
+      if (!keepControls()) {
         setControlsVisible(false);
       }
-    }, FULLSCREEN_CONTROLS_HIDE_MS);
+    }, CONTROLS_HIDE_MS);
   };
 
   const revealControls = () => {
@@ -243,11 +276,22 @@ export function MovieVideoStage({
     scheduleHideControls();
   };
 
+  const hideControlsOnLeave = () => {
+    if (scrubbingRef.current) {
+      return;
+    }
+    clearHideControlsTimer();
+    setControlsVisible(false);
+  };
+
   const handleMenuOpenChange = (open: boolean) => {
     menuOpenCountRef.current = Math.max(
       0,
       menuOpenCountRef.current + (open ? 1 : -1),
     );
+    if (!fullscreenRef.current) {
+      return;
+    }
     if (open) {
       setControlsVisible(true);
       clearHideControlsTimer();
@@ -261,12 +305,7 @@ export function MovieVideoStage({
       const active = document.fullscreenElement === stageRef.current;
       fullscreenRef.current = active;
       setFullscreen(active);
-      setControlsVisible(true);
-      if (active) {
-        scheduleHideControls();
-      } else {
-        clearHideControlsTimer();
-      }
+      revealControls();
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
     return () => {
@@ -285,9 +324,51 @@ export function MovieVideoStage({
   };
 
   const jumpBy = (deltaMs: number) => {
-    const next = Math.min(Math.max(0, positionMs + deltaMs), seekMax);
+    // From the shown position, so repeated jumps add up while a seek is pending.
+    const next = Math.min(Math.max(0, displayed + deltaMs), seekMax);
     commitSeek(next);
     revealControls();
+  };
+
+  const togglePlay = () => {
+    void (playing ? api.pause() : api.play());
+    revealControls();
+  };
+
+  const clearClickTimer = () => {
+    if (clickTimerRef.current != null) {
+      window.clearTimeout(clickTimerRef.current);
+      clickTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearClickTimer, []);
+
+  const handleFrameClick = (event: ReactMouseEvent) => {
+    if (floating.lastPressWasDrag() || event.detail > 1) {
+      return;
+    }
+    clearClickTimer();
+    clickTimerRef.current = window.setTimeout(() => {
+      clickTimerRef.current = null;
+      togglePlay();
+    }, CLICK_DELAY_MS);
+  };
+
+  const handleFrameDoubleClick = () => {
+    clearClickTimer();
+    toggleFullscreen();
+  };
+
+  const closeVideo = () => {
+    clearClickTimer();
+    if (document.fullscreenElement === stageRef.current) {
+      void document.exitFullscreen().catch(() => undefined);
+    }
+    // Stop the sound at once instead of after the round trip to the server.
+    videoRef.current?.pause();
+    setClosed(true);
+    api.pause().catch(() => setClosed(false));
   };
 
   const toggleFullscreen = () => {
@@ -304,102 +385,172 @@ export function MovieVideoStage({
     void video?.requestFullscreen?.()?.catch(() => undefined);
   };
 
+  const transport = (
+    <div className="player-video-transport">
+      <button
+        type="button"
+        className="player-video-jump"
+        onClick={() => jumpBy(-JUMP_MS)}
+        title="Back 10 seconds"
+        aria-label="Back 10 seconds"
+      >
+        −10
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
+        onClick={togglePlay}
+        title={playLabel}
+        aria-label={playLabel}
+      >
+        {playing ? <FiPause aria-hidden /> : <FiPlay aria-hidden />}
+      </button>
+      <button
+        type="button"
+        className="player-video-jump"
+        onClick={() => jumpBy(JUMP_MS)}
+        title="Forward 10 seconds"
+        aria-label="Forward 10 seconds"
+      >
+        +10
+      </button>
+      <input
+        className="seek"
+        type="range"
+        min={0}
+        max={seekMax}
+        value={Math.min(displayed, seekMax)}
+        onPointerDown={() => {
+          pointerDownRef.current = true;
+          scrubbingRef.current = true;
+          setControlsVisible(true);
+          clearHideControlsTimer();
+        }}
+        onPointerUp={(event) => {
+          pointerDownRef.current = false;
+          scrubbingRef.current = false;
+          commitSeek(Number(event.currentTarget.value));
+          scheduleHideControls();
+        }}
+        onPointerCancel={() => {
+          pointerDownRef.current = false;
+          scrubbingRef.current = false;
+          setScrub(null);
+          scheduleHideControls();
+        }}
+        onChange={(event) => {
+          const value = Number(event.target.value);
+          if (seekChangeAction(pointerDownRef.current) === 'preview') {
+            setScrub(value);
+            return;
+          }
+          commitSeek(value);
+        }}
+        aria-label="Seek"
+      />
+      <span className="player-time">
+        {formatDuration(displayed)} / {formatDuration(durationLabelMs)}
+      </span>
+    </div>
+  );
+
+  // Presses on the controls must not drag, click or double-click the video behind them.
+  const overlayProps = {
+    onPointerDown: (event: ReactPointerEvent) => event.stopPropagation(),
+    onClick: (event: ReactMouseEvent) => event.stopPropagation(),
+    onDoubleClick: (event: ReactMouseEvent) => event.stopPropagation(),
+    onFocus: revealControls,
+    onKeyDown: revealControls,
+  };
+
   return (
     <div
       ref={stageRef}
       className={`player-video-stage${
-        fullscreen && !controlsVisible ? ' controls-hidden' : ''
+        controlsVisible ? '' : ' controls-hidden'
+      }${floating.enabled ? ' is-floating' : ''}${floating.custom ? ' is-custom' : ''}${
+        floating.dragging ? ' is-dragging' : ''
       }`}
-      hidden={hidden}
+      style={floating.stageStyle}
+      hidden={stageHidden}
       onMouseMove={fullscreen ? revealControls : undefined}
       onMouseDown={fullscreen ? revealControls : undefined}
     >
-      <div className="player-video-frame">
+      {/* The frame captures the pointer, so clicks land here, not on the video. */}
+      <div
+        ref={frameRef}
+        className="player-video-frame"
+        style={floating.frameStyle}
+        onClick={handleFrameClick}
+        onDoubleClick={handleFrameDoubleClick}
+        onMouseMove={fullscreen ? undefined : revealControls}
+        onMouseLeave={fullscreen ? undefined : hideControlsOnLeave}
+        {...floating.gestureProps(null)}
+      >
         <video
           ref={videoRef}
           className="player-video"
           playsInline
           preload="metadata"
-          onDoubleClick={toggleFullscreen}
         />
         {subtitleText && (
           <div className="player-video-cues" aria-live="polite">
             {subtitleText}
           </div>
         )}
-      </div>
-      <div className="player-video-toolbar">
-        {fullscreen && (
-          <div className="player-video-transport">
-            <button
-              type="button"
-              className="player-video-jump"
-              onClick={() => jumpBy(-FULLSCREEN_JUMP_MS)}
-              title="Back 10 seconds"
-              aria-label="Back 10 seconds"
-            >
-              −10
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => {
-                void (playing ? api.pause() : api.play());
-                revealControls();
-              }}
-              title={playLabel}
-              aria-label={playLabel}
-            >
-              {playing ? <FiPause aria-hidden /> : <FiPlay aria-hidden />}
-            </button>
-            <button
-              type="button"
-              className="player-video-jump"
-              onClick={() => jumpBy(FULLSCREEN_JUMP_MS)}
-              title="Forward 10 seconds"
-              aria-label="Forward 10 seconds"
-            >
-              +10
-            </button>
-            <input
-              className="seek"
-              type="range"
-              min={0}
-              max={seekMax}
-              value={Math.min(displayed, seekMax)}
-              onPointerDown={() => {
-                pointerDownRef.current = true;
-                scrubbingRef.current = true;
-                setControlsVisible(true);
-                clearHideControlsTimer();
-              }}
-              onPointerUp={(event) => {
-                pointerDownRef.current = false;
-                scrubbingRef.current = false;
-                commitSeek(Number(event.currentTarget.value));
-                scheduleHideControls();
-              }}
-              onPointerCancel={() => {
-                pointerDownRef.current = false;
-                scrubbingRef.current = false;
-                setScrub(null);
-                scheduleHideControls();
-              }}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                if (seekChangeAction(pointerDownRef.current) === 'preview') {
-                  setScrub(value);
-                  return;
-                }
-                commitSeek(value);
-              }}
-              aria-label="Seek"
-            />
-            <span className="player-time">
-              {formatDuration(displayed)} / {formatDuration(durationLabelMs)}
-            </span>
+        {!fullscreen && (
+          <div className="player-video-overlay" {...overlayProps}>
+            {transport}
           </div>
         )}
+        <div className="player-video-close" {...overlayProps}>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Close video"
+            aria-label="Close video"
+            onClick={closeVideo}
+          >
+            <FiX aria-hidden />
+          </button>
+        </div>
+        {floating.enabled &&
+          RESIZE_CORNERS.map((corner) => (
+            <div
+              key={corner}
+              className={`player-video-resize is-${corner}`}
+              aria-hidden
+              onClick={(event) => event.stopPropagation()}
+              onDoubleClick={(event) => event.stopPropagation()}
+              {...floating.gestureProps(corner)}
+            />
+          ))}
+      </div>
+      <div className="player-video-toolbar">
+        {floating.enabled && (
+          <button
+            type="button"
+            className="player-video-move"
+            title="Drag to move. Arrow keys move, Shift + arrow keys resize."
+            aria-label="Move or resize video. Arrow keys move, Shift and arrow keys resize."
+            onKeyDown={floating.onKeyDown}
+            {...floating.gestureProps(null)}
+          >
+            <FiMove aria-hidden />
+          </button>
+        )}
+        {floating.custom && (
+          <button
+            type="button"
+            className="player-video-reset"
+            title="Reset video size and position"
+            aria-label="Reset video size and position"
+            onClick={floating.reset}
+          >
+            <FiRotateCcw aria-hidden />
+          </button>
+        )}
+        {fullscreen && transport}
         {audioStreams.length > 1 && (
           <StreamMenu
             label="Audio"
