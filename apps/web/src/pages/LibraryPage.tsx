@@ -133,6 +133,7 @@ export const LibraryPage = memo(function LibraryPage() {
   const [albums, setAlbums] = useState<AlbumDto[]>([]);
   const [albumTotal, setAlbumTotal] = useState(0);
   const [scrollToAlbumKey, setScrollToAlbumKey] = useState<string | null>(null);
+  const [expandedAlbumKeys, setExpandedAlbumKeys] = useState<Set<string>>(new Set());
   const [inputValue, setInputValue] = useState('');
   const [searchHistory, setSearchHistory] = useState(() => readSearchHistory());
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -694,6 +695,7 @@ export const LibraryPage = memo(function LibraryPage() {
       return;
     }
     changeExplorerView('albums');
+    setExpandedAlbumKeys((prev) => new Set(prev).add(key));
     void (async () => {
       try {
         const located = await api.locateAlbum(
@@ -1682,6 +1684,16 @@ export const LibraryPage = memo(function LibraryPage() {
                             key={album.key}
                             album={album}
                             rankOffset={rankOffset}
+                            expanded={expandedAlbumKeys.has(album.key)}
+                            onToggleExpanded={() =>
+                              setExpandedAlbumKeys((prev) => {
+                                const next = new Set(prev);
+                                if (!next.delete(album.key)) {
+                                  next.add(album.key);
+                                }
+                                return next;
+                              })
+                            }
                             selectedTrackIds={selectedTrackIds}
                             orderedSelectedTrackIds={orderedSelectedTrackIds}
                             activeTrackDragIds={activeTrackDragIds}

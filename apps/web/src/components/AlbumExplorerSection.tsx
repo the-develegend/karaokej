@@ -1,14 +1,17 @@
 import { useDraggable } from '@dnd-kit/core';
 import { AlbumDto, TrackDto } from '@karaokej/shared';
-import { FiPlay, FiPlus } from 'react-icons/fi';
+import { FiChevronDown, FiChevronRight, FiPlay, FiPlus } from 'react-icons/fi';
 import { albumDragId } from '../dnd/dragIds';
 import { CoverArt } from './CoverArt';
 import { DraggableTrackRow } from './DraggableTrackRow';
+import { isInteractiveTrackTarget } from './TrackMain';
 
 interface AlbumExplorerSectionProps {
   album: AlbumDto;
   sectionRef?: (node: HTMLElement | null) => void;
   rankOffset: number;
+  expanded: boolean;
+  onToggleExpanded: () => void;
   selectedTrackIds: Set<number>;
   orderedSelectedTrackIds: number[];
   activeTrackDragIds: number[] | null;
@@ -33,6 +36,8 @@ export function AlbumExplorerSection({
   album,
   sectionRef,
   rankOffset,
+  expanded,
+  onToggleExpanded,
   selectedTrackIds,
   orderedSelectedTrackIds,
   activeTrackDragIds,
@@ -60,6 +65,8 @@ export function AlbumExplorerSection({
   });
 
   const yearSuffix = album.year != null ? ` (${album.year})` : '';
+  const tracksId = `album-tracks-${encodeURIComponent(album.key)}`;
+  const toggleLabel = `${expanded ? 'Collapse' : 'Expand'} ${album.title}`;
 
   return (
     <section
@@ -67,15 +74,28 @@ export function AlbumExplorerSection({
       ref={sectionRef}
       data-album-key={album.key}
     >
-      <div className={`album-explorer-header${isDragging ? ' dragging' : ''}`}>
+      <div
+        className={`album-explorer-header${isDragging ? ' dragging' : ''}`}
+        ref={setNodeRef}
+        {...listeners}
+        onClick={(event) => {
+          if (isInteractiveTrackTarget(event.target)) {
+            return;
+          }
+          onToggleExpanded();
+        }}
+      >
         <button
           type="button"
-          className="album-explorer-drag"
-          ref={setNodeRef}
-          {...listeners}
-          title="Drag album to queue or playlist"
-          aria-label="Drag album"
-        />
+          className="album-explorer-toggle"
+          title={toggleLabel}
+          aria-label={toggleLabel}
+          aria-expanded={expanded}
+          aria-controls={expanded ? tracksId : undefined}
+          onClick={onToggleExpanded}
+        >
+          {expanded ? <FiChevronDown aria-hidden /> : <FiChevronRight aria-hidden />}
+        </button>
         {rep ? (
           <CoverArt
             track={rep}
@@ -84,7 +104,7 @@ export function AlbumExplorerSection({
             className="album-explorer-cover"
           />
         ) : null}
-        <div className="album-explorer-meta">
+        <div className="album-explorer-meta" title="Drag album to queue or playlist">
           <h3 className="album-explorer-title">
             {album.title}
             {yearSuffix}
@@ -118,41 +138,43 @@ export function AlbumExplorerSection({
           </button>
         </div>
       </div>
-      <ul className="track-list album-explorer-tracks">
-        {album.tracks.map((track, index) => {
-          const rank = rankOffset + index;
-          const selected = selectedTrackIds.has(track.id);
-          const batchTrackIds = selected ? orderedSelectedTrackIds : [track.id];
-          const batchDragging =
-            activeTrackDragIds != null &&
-            activeTrackDragIds.length > 1 &&
-            selected &&
-            activeTrackDragIds.includes(track.id);
-          return (
-            <DraggableTrackRow
-              key={track.id}
-              track={track}
-              selected={selected}
-              batchDragging={batchDragging}
-              batchTrackIds={batchTrackIds}
-              fetching={fetchingIds.has(track.id)}
-              onFetchLyrics={onFetchLyrics}
-              onRate={onRate}
-              onApplySearchTerm={onApplySearchTerm}
-              onOpenAlbum={onOpenAlbum}
-              onPlay={onPlay}
-              onEditMetadata={onEditMetadata}
-              onRemoveAiStem={onRemoveAiStem}
-              onDeleteFile={onDeleteFile}
-              onShowCover={onShowCover}
-              onManageTags={onManageTags}
-              onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
-              onToggleSelect={() => onToggleSelect(track, rank)}
-              showTrackNo
-            />
-          );
-        })}
-      </ul>
+      {expanded ? (
+        <ul id={tracksId} className="track-list album-explorer-tracks">
+          {album.tracks.map((track, index) => {
+            const rank = rankOffset + index;
+            const selected = selectedTrackIds.has(track.id);
+            const batchTrackIds = selected ? orderedSelectedTrackIds : [track.id];
+            const batchDragging =
+              activeTrackDragIds != null &&
+              activeTrackDragIds.length > 1 &&
+              selected &&
+              activeTrackDragIds.includes(track.id);
+            return (
+              <DraggableTrackRow
+                key={track.id}
+                track={track}
+                selected={selected}
+                batchDragging={batchDragging}
+                batchTrackIds={batchTrackIds}
+                fetching={fetchingIds.has(track.id)}
+                onFetchLyrics={onFetchLyrics}
+                onRate={onRate}
+                onApplySearchTerm={onApplySearchTerm}
+                onOpenAlbum={onOpenAlbum}
+                onPlay={onPlay}
+                onEditMetadata={onEditMetadata}
+                onRemoveAiStem={onRemoveAiStem}
+                onDeleteFile={onDeleteFile}
+                onShowCover={onShowCover}
+                onManageTags={onManageTags}
+                onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
+                onToggleSelect={() => onToggleSelect(track, rank)}
+                showTrackNo
+              />
+            );
+          })}
+        </ul>
+      ) : null}
     </section>
   );
 }
