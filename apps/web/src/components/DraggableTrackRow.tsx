@@ -1,20 +1,24 @@
 import { useDraggable } from '@dnd-kit/core';
+import { MouseEvent, useState } from 'react';
 import { FiFolderMinus, FiMove, FiPause, FiPlay, FiTag } from 'react-icons/fi';
 import { TrackDto } from '@karaokej/shared';
 import { api } from '../api';
 import { trackDragId } from '../dnd/dragIds';
 import { isMovieTrack } from '../audio/resolveAudioSrc';
 import { formatDuration, karaokeStemBadge } from '../format';
+import { ExplorerLayout } from '../explorer/explorerLayout';
 import { useSession } from '../session/SessionProvider';
 import { CoverArt } from './CoverArt';
-import { IconMenu } from './IconMenu';
+import { IconMenu, IconMenuItem } from './IconMenu';
 import { LyricStatusBadge } from './LyricStatusBadge';
 import { ProcessingText } from './ProcessingText';
 import { StarRating } from './StarRating';
 import { isInteractiveTrackTarget, TrackMain } from './TrackMain';
+import { ArtistSearchTerms, TrackSearchTerm } from './TrackSearchTerm';
 
 interface DraggableTrackRowProps {
   track: TrackDto;
+  layout?: ExplorerLayout;
   selected: boolean;
   batchDragging: boolean;
   batchTrackIds: number[];
@@ -34,8 +38,103 @@ interface DraggableTrackRowProps {
   showTrackNo?: boolean;
 }
 
+function buildTrackMenuItems(
+  track: TrackDto,
+  movie: boolean,
+  grid: boolean,
+  openFolderDesktop: ((path: string) => Promise<string | null | void>) | undefined,
+  handlers: {
+    onManageTags: (track: TrackDto) => void;
+    onEditMetadata: (track: TrackDto) => void;
+    onShowCover: (track: TrackDto) => void;
+    onToggleSampleAccurateLoop: (track: TrackDto) => void;
+    onRemoveAiStem: (track: TrackDto) => void;
+    onDeleteFile: (track: TrackDto) => void;
+    copyFilePath: () => Promise<void>;
+    openFilePath: () => Promise<void>;
+  },
+): IconMenuItem[] {
+  return [
+    ...(movie && grid
+      ? [
+          {
+            id: 'show-cover',
+            label: 'Show cover',
+            onSelect: () => handlers.onShowCover(track),
+          },
+        ]
+      : []),
+    ...(movie
+      ? [
+          {
+            id: 'manage-tags',
+            label: 'Manage tags',
+            onSelect: () => handlers.onManageTags(track),
+          },
+        ]
+      : [
+          {
+            id: 'edit-metadata',
+            label: 'Edit metadata',
+            onSelect: () => handlers.onEditMetadata(track),
+          },
+          {
+            id: 'manage-tags',
+            label: 'Manage tags',
+            onSelect: () => handlers.onManageTags(track),
+          },
+          {
+            id: 'artist-bio',
+            label: 'Artist bio',
+            onSelect: () => handlers.onShowCover(track),
+          },
+          {
+            id: 'sample-accurate-loop',
+            label: track.sampleAccurateLoop
+              ? 'Disable sample-accurate loop'
+              : 'Sample-accurate loop',
+            onSelect: () => handlers.onToggleSampleAccurateLoop(track),
+          },
+        ]),
+    {
+      id: 'copy-file-path',
+      label: 'Copy file path',
+      onSelect: handlers.copyFilePath,
+    },
+    ...(openFolderDesktop
+      ? [
+          {
+            id: 'open-file-path',
+            label: 'Open file path',
+            onSelect: handlers.openFilePath,
+          },
+        ]
+      : []),
+    ...(!movie && track.karaokeStemStatus === 'ready'
+      ? [
+          {
+            id: 'remove-ai-stem',
+            label: 'Remove AI stem',
+            onSelect: () => handlers.onRemoveAiStem(track),
+          },
+        ]
+      : []),
+    ...(movie
+      ? []
+      : [
+          {
+            id: 'delete-file',
+            label: 'Delete file',
+            variant: 'danger' as const,
+            onSelect: () => handlers.onDeleteFile(track),
+          },
+        ]),
+  ];
+}
+
 export function DraggableTrackRow({
   track,
+  layout = 'list',
   selected,
   batchDragging,
   batchTrackIds,
@@ -55,6 +154,7 @@ export function DraggableTrackRow({
   showTrackNo = false,
 }: DraggableTrackRowProps) {
   const { state } = useSession();
+  const [menuOpen, setMenuOpen] = useState(false);
   const { listeners, setNodeRef, isDragging } = useDraggable({
     id: trackDragId(track.id),
     data: { kind: 'track', track, trackIds: batchTrackIds },
@@ -107,25 +207,146 @@ export function DraggableTrackRow({
     }
   };
 
-  return (
-    <li
-      ref={setNodeRef}
-      className={`${selected ? 'selected' : ''}${showDragging ? ' dragging' : ''}`.trim() || undefined}
-      onClick={(event) => {
-        if (event.detail > 1) {
-          return;
-        }
-        if (isInteractiveTrackTarget(event.target)) {
-          return;
-        }
-        onToggleSelect(track);
-      }}
-      onDoubleClick={(event) => {
-        if (isInteractiveTrackTarget(event.target)) {
+  const menuItems = buildTrackMenuItems(track, movie, layout === 'grid', openFolderDesktop, {
+    onManageTags,
+    onEditMetadata,
+    onShowCover,
+    onToggleSampleAccurateLoop,
+    onRemoveAiStem,
+    onDeleteFile,
+    copyFilePath,
+    openFilePath,
+  });
+
+  const rowHandlers = {
+    onClick: (event: MouseEvent) => {
+      if (event.detail > 1) {
+        return;
+      }
+      if (isInteractiveTrackTarget(event.target)) {
+        return;
+      }
+      onToggleSelect(track);
+    },
+    onDoubleClick: (event: MouseEvent) => {
+      if (isInteractiveTrackTarget(event.target)) {
+        return;
+      }
+      onPlay(track);
+    },
+  };
+
+  const playButton = (
+    <button
+      type="button"
+      className={`icon-btn${isCurrentPlaying ? ' play-live' : ''}`}
+      title={isCurrentPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+      aria-label={isCurrentPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+      onClick={() => {
+        if (isCurrentPlaying) {
+          void api.pause();
           return;
         }
         onPlay(track);
       }}
+    >
+      {isCurrentPlaying ? <FiPause aria-hidden /> : <FiPlay aria-hidden />}
+    </button>
+  );
+
+  if (layout === 'grid') {
+    const artistSearchable =
+      track.artist != null && track.artist.trim() !== '' && !movie;
+    return (
+      <li
+        ref={setNodeRef}
+        className={[
+          'track-grid-item',
+          selected ? 'selected' : '',
+          showDragging ? 'dragging' : '',
+          menuOpen ? 'menu-open' : '',
+          isCurrentPlaying ? 'is-playing' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        {...rowHandlers}
+      >
+        <div className="track-grid-cover-wrap">
+          <div
+            className="track-grid-cover"
+            title="Drag to add to queue"
+            {...listeners}
+          >
+            <CoverArt track={track} size={192} variant="lg" className="track-grid-cover-art" />
+          </div>
+          <div className="track-grid-cover-actions">
+            {playButton}
+            <IconMenu
+              ariaLabel={`Actions for ${track.title}`}
+              items={menuItems}
+              onOpenChange={setMenuOpen}
+            />
+          </div>
+        </div>
+        <div className="track-grid-meta">
+          <strong className="track-grid-title">
+            {showTrackNo && track.trackNo != null ? (
+              <span className="track-no">{track.trackNo}</span>
+            ) : null}
+            <TrackSearchTerm term={track.title} onApplySearchTerm={onApplySearchTerm} />
+          </strong>
+          {movie ? (
+            track.year != null ? (
+              <span className="track-grid-line muted">{track.year}</span>
+            ) : null
+          ) : (
+            <>
+              <span className="track-grid-line">
+                {artistSearchable ? (
+                  <ArtistSearchTerms
+                    artist={track.artist!}
+                    onApplySearchTerm={onApplySearchTerm}
+                  />
+                ) : (
+                  track.artist ?? 'Unknown artist'
+                )}
+              </span>
+              {track.album ? (
+                <span className="track-grid-line muted">
+                  {onOpenAlbum ? (
+                    <TrackSearchTerm
+                      term={track.album}
+                      onApplySearchTerm={() => {
+                        onApplySearchTerm(track.album!);
+                        onOpenAlbum(track);
+                      }}
+                    />
+                  ) : (
+                    <TrackSearchTerm term={track.album} onApplySearchTerm={onApplySearchTerm} />
+                  )}
+                </span>
+              ) : null}
+            </>
+          )}
+          <div className="track-grid-footer">
+            <span className="time">{formatDuration(track.durationMs)}</span>
+            <StarRating
+              value={track.rating}
+              compact
+              ariaLabel={`Rate ${track.title}`}
+              onConfirm={(rating) => onRate(track.id, rating)}
+            />
+          </div>
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <li
+      ref={setNodeRef}
+      className={`${selected ? 'selected' : ''}${showDragging ? ' dragging' : ''}`.trim() || undefined}
+      {...rowHandlers}
     >
       <CoverArt
         track={track}
@@ -143,11 +364,11 @@ export function DraggableTrackRow({
       />
       <div className="track-meta">
         {movie ? null : (
-        <LyricStatusBadge
-          status={track.lyricStatus}
-          fetching={fetching}
-          onFetch={() => onFetchLyrics(track.id)}
-        />
+          <LyricStatusBadge
+            status={track.lyricStatus}
+            fetching={fetching}
+            onFetch={() => onFetchLyrics(track.id)}
+          />
         )}
         {!movie && PlacementIcon && placementTitle && placementLabel ? (
           <button
@@ -185,91 +406,8 @@ export function DraggableTrackRow({
           ariaLabel={`Rate ${track.title}`}
           onConfirm={(rating) => onRate(track.id, rating)}
         />
-        <button
-          type="button"
-          className={`icon-btn${isCurrentPlaying ? ' play-live' : ''}`}
-          title={isCurrentPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-          aria-label={isCurrentPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-          onClick={() => {
-            if (isCurrentPlaying) {
-              void api.pause();
-              return;
-            }
-            onPlay(track);
-          }}
-        >
-          {isCurrentPlaying ? <FiPause aria-hidden /> : <FiPlay aria-hidden />}
-        </button>
-        <IconMenu
-          ariaLabel={`Actions for ${track.title}`}
-          items={[
-            ...(movie
-              ? [
-                  {
-                    id: 'manage-tags',
-                    label: 'Manage tags',
-                    onSelect: () => onManageTags(track),
-                  },
-                ]
-              : [
-                  {
-                    id: 'edit-metadata',
-                    label: 'Edit metadata',
-                    onSelect: () => onEditMetadata(track),
-                  },
-                  {
-                    id: 'manage-tags',
-                    label: 'Manage tags',
-                    onSelect: () => onManageTags(track),
-                  },
-                  {
-                    id: 'artist-bio',
-                    label: 'Artist bio',
-                    onSelect: () => onShowCover(track),
-                  },
-                  {
-                    id: 'sample-accurate-loop',
-                    label: track.sampleAccurateLoop
-                      ? 'Disable sample-accurate loop'
-                      : 'Sample-accurate loop',
-                    onSelect: () => onToggleSampleAccurateLoop(track),
-                  },
-                ]),
-            {
-              id: 'copy-file-path',
-              label: 'Copy file path',
-              onSelect: copyFilePath,
-            },
-            ...(openFolderDesktop
-              ? [
-                  {
-                    id: 'open-file-path',
-                    label: 'Open file path',
-                    onSelect: openFilePath,
-                  },
-                ]
-              : []),
-            ...(!movie && track.karaokeStemStatus === 'ready'
-              ? [
-                  {
-                    id: 'remove-ai-stem',
-                    label: 'Remove AI stem',
-                    onSelect: () => onRemoveAiStem(track),
-                  },
-                ]
-              : []),
-            ...(movie
-              ? []
-              : [
-                  {
-                    id: 'delete-file',
-                    label: 'Delete file',
-                    variant: 'danger' as const,
-                    onSelect: () => onDeleteFile(track),
-                  },
-                ]),
-          ]}
-        />
+        {playButton}
+        <IconMenu ariaLabel={`Actions for ${track.title}`} items={menuItems} />
       </div>
     </li>
   );

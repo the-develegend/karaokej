@@ -15,6 +15,8 @@ import {
   FiChevronRight,
   FiChevronsLeft,
   FiChevronsRight,
+  FiGrid,
+  FiList,
   FiPlay,
   FiPlus,
   FiX,
@@ -36,7 +38,16 @@ import {
   MediaKind,
 } from '@karaokej/shared';
 import { api, ApiError } from '../api';
+import { AlbumExplorerGrid } from '../components/AlbumExplorerGrid';
 import { AlbumExplorerSection } from '../components/AlbumExplorerSection';
+import {
+  ExplorerLayout,
+  ExplorerLayouts,
+  explorerPageSize,
+  readExplorerLayouts,
+  remapExplorerPage,
+  writeExplorerLayout,
+} from '../explorer/explorerLayout';
 import { DraggableTrackRow } from '../components/DraggableTrackRow';
 import { explorerAlbumKey } from '../explorer/explorerAlbumKey';
 import {
@@ -196,7 +207,21 @@ export const LibraryPage = memo(function LibraryPage() {
   const [pendingScanMediaKinds, setPendingScanMediaKinds] = useState<
     MediaKind[] | undefined
   >(undefined);
-  const limit = 15;
+  const [explorerLayouts, setExplorerLayouts] = useState<ExplorerLayouts>(() =>
+    readExplorerLayouts(),
+  );
+  const tracksLimit = explorerPageSize(explorerLayouts.tracks);
+  const albumsLimit = explorerPageSize(explorerLayouts.albums);
+  const moviesLimit = explorerPageSize(explorerLayouts.movies);
+  const explorerListLimit =
+    explorerView === 'albums'
+      ? albumsLimit
+      : explorerView === 'movies'
+        ? moviesLimit
+        : tracksLimit;
+  const tracksLoadId = useRef(0);
+  const albumsLoadId = useRef(0);
+  const moviesLoadId = useRef(0);
   const albumPageTracks = useMemo(
     () => albums.flatMap((album) => album.tracks),
     [albums],
@@ -297,18 +322,34 @@ export const LibraryPage = memo(function LibraryPage() {
   const loadTracks = async (
     q: string,
     p: number,
+    pageLimit: number,
     rating = minRating,
     dedupe = hideDuplicates,
     tags = tagNames,
     librarySort = sort,
   ) => {
+    const loadId = ++tracksLoadId.current;
     try {
-      const result = await api.tracks(q, p, limit, rating, dedupe, tags, librarySort);
+      const result = await api.tracks(
+        q,
+        p,
+        pageLimit,
+        rating,
+        dedupe,
+        tags,
+        librarySort,
+      );
+      if (loadId !== tracksLoadId.current) {
+        return;
+      }
       setTracks(result.items);
       setTotal(result.total);
       setTracksReadyForQuery(q);
       setError(null);
     } catch (err) {
+      if (loadId !== tracksLoadId.current) {
+        return;
+      }
       setError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -316,17 +357,19 @@ export const LibraryPage = memo(function LibraryPage() {
   const loadMovies = async (
     q: string,
     p: number,
+    pageLimit: number,
     rating = movieMinRating,
     librarySort = sort,
     dedupe = movieHideDuplicates,
     tags = movieTagNames,
     languages = movieLanguages,
   ) => {
+    const loadId = ++moviesLoadId.current;
     try {
       const result = await api.tracks(
         q,
         p,
-        limit,
+        pageLimit,
         rating,
         dedupe,
         tags,
@@ -334,10 +377,16 @@ export const LibraryPage = memo(function LibraryPage() {
         'movie',
         languages,
       );
+      if (loadId !== moviesLoadId.current) {
+        return;
+      }
       setMovies(result.items);
       setMovieTotal(result.total);
       setError(null);
     } catch (err) {
+      if (loadId !== moviesLoadId.current) {
+        return;
+      }
       setError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -345,17 +394,33 @@ export const LibraryPage = memo(function LibraryPage() {
   const loadAlbums = async (
     q: string,
     p: number,
+    pageLimit: number,
     rating = minRating,
     dedupe = hideDuplicates,
     tags = tagNames,
     nextAlbumSort = albumSort,
   ) => {
+    const loadId = ++albumsLoadId.current;
     try {
-      const result = await api.albums(q, p, limit, rating, dedupe, tags, nextAlbumSort);
+      const result = await api.albums(
+        q,
+        p,
+        pageLimit,
+        rating,
+        dedupe,
+        tags,
+        nextAlbumSort,
+      );
+      if (loadId !== albumsLoadId.current) {
+        return;
+      }
       setAlbums(result.items);
       setAlbumTotal(result.total);
       setError(null);
     } catch (err) {
+      if (loadId !== albumsLoadId.current) {
+        return;
+      }
       setError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -369,15 +434,32 @@ export const LibraryPage = memo(function LibraryPage() {
   };
 
   useEffect(() => {
-    void loadTracks(query, page, minRating, hideDuplicates, tagNames, sort);
-  }, [query, page, minRating, hideDuplicates, tagNames, sort]);
+    void loadTracks(query, page, tracksLimit, minRating, hideDuplicates, tagNames, sort);
+  }, [query, page, tracksLimit, minRating, hideDuplicates, tagNames, sort]);
 
   useEffect(() => {
     if (explorerView !== 'albums') {
       return;
     }
-    void loadAlbums(query, albumPage, minRating, hideDuplicates, tagNames, albumSort);
-  }, [query, albumPage, minRating, hideDuplicates, tagNames, albumSort, explorerView]);
+    void loadAlbums(
+      query,
+      albumPage,
+      albumsLimit,
+      minRating,
+      hideDuplicates,
+      tagNames,
+      albumSort,
+    );
+  }, [
+    query,
+    albumPage,
+    albumsLimit,
+    minRating,
+    hideDuplicates,
+    tagNames,
+    albumSort,
+    explorerView,
+  ]);
 
   useEffect(() => {
     if (explorerView !== 'movies') {
@@ -386,6 +468,7 @@ export const LibraryPage = memo(function LibraryPage() {
     void loadMovies(
       query,
       moviePage,
+      moviesLimit,
       movieMinRating,
       sort,
       movieHideDuplicates,
@@ -395,6 +478,7 @@ export const LibraryPage = memo(function LibraryPage() {
   }, [
     query,
     moviePage,
+    moviesLimit,
     movieMinRating,
     movieHideDuplicates,
     movieTagNames,
@@ -449,18 +533,34 @@ export const LibraryPage = memo(function LibraryPage() {
 
   useEffect(() => {
     if (prevSeparationRunning.current && !state.jobs.separation.running) {
-      void loadTracks(query, page, minRating, hideDuplicates, tagNames);
+      void loadTracks(query, page, tracksLimit, minRating, hideDuplicates, tagNames);
     }
     prevSeparationRunning.current = state.jobs.separation.running;
-  }, [state.jobs.separation.running, query, page, minRating, hideDuplicates, tagNames]);
+  }, [
+    state.jobs.separation.running,
+    query,
+    page,
+    tracksLimit,
+    minRating,
+    hideDuplicates,
+    tagNames,
+  ]);
 
   useEffect(() => {
     if (prevScanRunning.current && !state.jobs.scan.running) {
-      void loadTracks(query, page, minRating, hideDuplicates, tagNames);
-      void loadAlbums(query, albumPage, minRating, hideDuplicates, tagNames);
+      void loadTracks(query, page, tracksLimit, minRating, hideDuplicates, tagNames);
+      void loadAlbums(
+        query,
+        albumPage,
+        albumsLimit,
+        minRating,
+        hideDuplicates,
+        tagNames,
+      );
       void loadMovies(
         query,
         moviePage,
+        moviesLimit,
         movieMinRating,
         sort,
         movieHideDuplicates,
@@ -499,6 +599,10 @@ export const LibraryPage = memo(function LibraryPage() {
     state.jobs.scan.running,
     query,
     page,
+    tracksLimit,
+    albumsLimit,
+    moviesLimit,
+    albumPage,
     minRating,
     hideDuplicates,
     tagNames,
@@ -527,7 +631,7 @@ export const LibraryPage = memo(function LibraryPage() {
     prevScanProgress.current = progress;
 
     const timeout = window.setTimeout(() => {
-      void loadTracks(query, page, minRating, hideDuplicates, tagNames);
+      void loadTracks(query, page, tracksLimit, minRating, hideDuplicates, tagNames);
     }, 2000);
     return () => window.clearTimeout(timeout);
   }, [
@@ -536,6 +640,7 @@ export const LibraryPage = memo(function LibraryPage() {
     state.jobs.scan.message,
     query,
     page,
+    tracksLimit,
     minRating,
     hideDuplicates,
     tagNames,
@@ -703,6 +808,32 @@ export const LibraryPage = memo(function LibraryPage() {
     }
   };
 
+  const changeExplorerLayout = (next: ExplorerLayout) => {
+    const tab = explorerView;
+    const current = explorerLayouts[tab];
+    if (current === next) {
+      return;
+    }
+    const oldLimit = explorerPageSize(current);
+    const newLimit = explorerPageSize(next);
+    if (oldLimit !== newLimit) {
+      if (tab === 'tracks') {
+        setPage(remapExplorerPage(page, oldLimit, newLimit));
+      } else if (tab === 'movies') {
+        setMoviePage(remapExplorerPage(moviePage, oldLimit, newLimit));
+      } else {
+        persistAlbumPage(remapExplorerPage(albumPage, oldLimit, newLimit));
+      }
+    }
+    setExplorerLayouts((prev) => {
+      const layouts = { ...prev, [tab]: next };
+      writeExplorerLayout(tab, next);
+      return layouts;
+    });
+  };
+
+  const explorerLayout = explorerLayouts[explorerView];
+
   const openAlbumFromTrack = (track: TrackDto) => {
     const key = explorerAlbumKey(track);
     if (!key) {
@@ -715,7 +846,7 @@ export const LibraryPage = memo(function LibraryPage() {
         const located = await api.locateAlbum(
           key,
           query,
-          limit,
+          albumsLimit,
           minRating,
           hideDuplicates,
           tagNames,
@@ -796,11 +927,11 @@ export const LibraryPage = memo(function LibraryPage() {
       const updated = await api.setTrackRating(trackId, rating);
       patchExplorerTrack(updated);
       if (minRating > 0 && (updated.rating ?? 0) < minRating) {
-        await loadTracks(query, page, minRating);
-        await loadAlbums(query, albumPage, minRating);
+        await loadTracks(query, page, tracksLimit, minRating);
+        await loadAlbums(query, albumPage, albumsLimit, minRating);
       }
       if (movieMinRating > 0 && (updated.rating ?? 0) < movieMinRating) {
-        await loadMovies(query, moviePage, movieMinRating);
+        await loadMovies(query, moviePage, moviesLimit, movieMinRating);
       }
       setError(null);
     } catch (err) {
@@ -821,7 +952,7 @@ export const LibraryPage = memo(function LibraryPage() {
     setFetchingIds((prev) => new Set(prev).add(trackId));
     try {
       const updated = await api.fetchTrackLyrics(trackId);
-      await loadTracks(query, page);
+      await loadTracks(query, page, tracksLimit);
       if (
         updated.lyricStatus !== 'present' &&
         updated.lyricStatus !== 'instrumental'
@@ -1046,7 +1177,7 @@ export const LibraryPage = memo(function LibraryPage() {
       if (tracks.length === 1 && page > 1) {
         setPage(page - 1);
       } else {
-        await loadTracks(query, page, minRating);
+        await loadTracks(query, page, tracksLimit, minRating);
       }
       setError(null);
     } catch (err) {
@@ -1286,7 +1417,7 @@ export const LibraryPage = memo(function LibraryPage() {
       : explorerView === 'movies'
         ? moviePage
         : page;
-  const pages = Math.max(1, Math.ceil(explorerListTotal / limit));
+  const pages = Math.max(1, Math.ceil(explorerListTotal / explorerListLimit));
 
   const goToExplorerPage = (next: number) => {
     if (explorerView === 'albums') {
@@ -1588,7 +1719,9 @@ export const LibraryPage = memo(function LibraryPage() {
         library={({ activeTrackDragIds }) => (
           <LibraryExplorerPane
             explorerView={explorerView}
+            explorerLayout={explorerLayout}
             onExplorerViewChange={changeExplorerView}
+            onExplorerLayoutChange={changeExplorerLayout}
             playPageCount={
               explorerView === 'albums'
                 ? albumPageTracks.length
@@ -1612,9 +1745,15 @@ export const LibraryPage = memo(function LibraryPage() {
                 ) : (
                   <>
                     {movies.length > 0 ? (
-                      <ul className="track-list movie-list">
+                      <ul
+                        className={
+                          explorerLayouts.movies === 'grid'
+                            ? 'track-grid movie-list'
+                            : 'track-list movie-list'
+                        }
+                      >
                         {movies.map((track, index) => {
-                          const rank = (moviePage - 1) * limit + index;
+                          const rank = (moviePage - 1) * moviesLimit + index;
                           const selected = selectedTrackIds.has(track.id);
                           const batchTrackIds = selected
                             ? orderedSelectedTrackIds
@@ -1628,6 +1767,7 @@ export const LibraryPage = memo(function LibraryPage() {
                             <DraggableTrackRow
                               key={track.id}
                               track={track}
+                              layout={explorerLayouts.movies}
                               selected={selected}
                               batchDragging={batchDragging}
                               batchTrackIds={batchTrackIds}
@@ -1659,9 +1799,15 @@ export const LibraryPage = memo(function LibraryPage() {
                 ) : (
                   <>
                     {tracks.length > 0 ? (
-                      <ul className="track-list">
+                      <ul
+                        className={
+                          explorerLayouts.tracks === 'grid'
+                            ? 'track-grid'
+                            : 'track-list'
+                        }
+                      >
                         {tracks.map((track, index) => {
-                          const rank = (page - 1) * limit + index;
+                          const rank = (page - 1) * tracksLimit + index;
                           const selected = selectedTrackIds.has(track.id);
                           const batchTrackIds = selected
                             ? orderedSelectedTrackIds
@@ -1675,6 +1821,7 @@ export const LibraryPage = memo(function LibraryPage() {
                             <DraggableTrackRow
                               key={track.id}
                               track={track}
+                              layout={explorerLayouts.tracks}
                               selected={selected}
                               batchDragging={batchDragging}
                               batchTrackIds={batchTrackIds}
@@ -1706,7 +1853,7 @@ export const LibraryPage = memo(function LibraryPage() {
                         downloadRunning={state.jobs.download.running}
                         downloadMessage={state.jobs.download.message}
                         onTrackDownloaded={(track) => {
-                          void loadTracks(query, page, minRating, hideDuplicates);
+                          void loadTracks(query, page, tracksLimit, minRating, hideDuplicates);
                           handlePlayTrack(track);
                         }}
                       />
@@ -1718,48 +1865,82 @@ export const LibraryPage = memo(function LibraryPage() {
               ) : (
                 <>
                   {albums.length > 0 ? (
-                    <div className="album-explorer-list">
-                      {albums.map((album, albumIndex) => {
-                        const rankOffset = albums
-                          .slice(0, albumIndex)
-                          .reduce((sum, entry) => sum + entry.tracks.length, 0);
-                        return (
-                          <AlbumExplorerSection
-                            key={album.key}
-                            album={album}
-                            rankOffset={rankOffset}
-                            expanded={expandedAlbumKeys.has(album.key)}
-                            onToggleExpanded={() =>
-                              setExpandedAlbumKeys((prev) => {
-                                const next = new Set(prev);
-                                if (!next.delete(album.key)) {
-                                  next.add(album.key);
-                                }
-                                return next;
-                              })
+                    explorerLayouts.albums === 'grid' ? (
+                      <AlbumExplorerGrid
+                        albums={albums}
+                        expandedAlbumKeys={expandedAlbumKeys}
+                        onToggleExpanded={(albumKey) =>
+                          setExpandedAlbumKeys((prev) => {
+                            const next = new Set(prev);
+                            if (!next.delete(albumKey)) {
+                              next.add(albumKey);
                             }
-                            selectedTrackIds={selectedTrackIds}
-                            orderedSelectedTrackIds={orderedSelectedTrackIds}
-                            activeTrackDragIds={activeTrackDragIds}
-                            fetchingIds={fetchingIds}
-                            onPlayAlbum={handlePlayAlbum}
-                            onQueueAlbum={handleQueueAlbum}
-                            onFetchLyrics={(trackId) => void fetchTrackLyrics(trackId)}
-                            onRate={setTrackRating}
-                            onApplySearchTerm={applySearch}
-                            onOpenAlbum={openAlbumFromTrack}
-                            onPlay={handlePlayTrack}
-                            onEditMetadata={setMetadataTrack}
-                            onRemoveAiStem={handleRemoveAiStem}
-                            onDeleteFile={handleDeleteFile}
-                            onShowCover={setCoverTrack}
-                            onManageTags={setTagTrack}
-                            onToggleSampleAccurateLoop={toggleSampleAccurateLoop}
-                            onToggleSelect={toggleTrackSelection}
-                          />
-                        );
-                      })}
-                    </div>
+                            return next;
+                          })
+                        }
+                        selectedTrackIds={selectedTrackIds}
+                        orderedSelectedTrackIds={orderedSelectedTrackIds}
+                        activeTrackDragIds={activeTrackDragIds}
+                        fetchingIds={fetchingIds}
+                        onPlayAlbum={handlePlayAlbum}
+                        onQueueAlbum={handleQueueAlbum}
+                        onFetchLyrics={(trackId) => void fetchTrackLyrics(trackId)}
+                        onRate={setTrackRating}
+                        onApplySearchTerm={applySearch}
+                        onOpenAlbum={openAlbumFromTrack}
+                        onPlay={handlePlayTrack}
+                        onEditMetadata={setMetadataTrack}
+                        onRemoveAiStem={handleRemoveAiStem}
+                        onDeleteFile={handleDeleteFile}
+                        onShowCover={setCoverTrack}
+                        onManageTags={setTagTrack}
+                        onToggleSampleAccurateLoop={toggleSampleAccurateLoop}
+                        onToggleSelect={toggleTrackSelection}
+                      />
+                    ) : (
+                      <div className="album-explorer-list">
+                        {albums.map((album, albumIndex) => {
+                          const rankOffset = albums
+                            .slice(0, albumIndex)
+                            .reduce((sum, entry) => sum + entry.tracks.length, 0);
+                          return (
+                            <AlbumExplorerSection
+                              key={album.key}
+                              album={album}
+                              rankOffset={rankOffset}
+                              expanded={expandedAlbumKeys.has(album.key)}
+                              onToggleExpanded={() =>
+                                setExpandedAlbumKeys((prev) => {
+                                  const next = new Set(prev);
+                                  if (!next.delete(album.key)) {
+                                    next.add(album.key);
+                                  }
+                                  return next;
+                                })
+                              }
+                              selectedTrackIds={selectedTrackIds}
+                              orderedSelectedTrackIds={orderedSelectedTrackIds}
+                              activeTrackDragIds={activeTrackDragIds}
+                              fetchingIds={fetchingIds}
+                              onPlayAlbum={handlePlayAlbum}
+                              onQueueAlbum={handleQueueAlbum}
+                              onFetchLyrics={(trackId) => void fetchTrackLyrics(trackId)}
+                              onRate={setTrackRating}
+                              onApplySearchTerm={applySearch}
+                              onOpenAlbum={openAlbumFromTrack}
+                              onPlay={handlePlayTrack}
+                              onEditMetadata={setMetadataTrack}
+                              onRemoveAiStem={handleRemoveAiStem}
+                              onDeleteFile={handleDeleteFile}
+                              onShowCover={setCoverTrack}
+                              onManageTags={setTagTrack}
+                              onToggleSampleAccurateLoop={toggleSampleAccurateLoop}
+                              onToggleSelect={toggleTrackSelection}
+                            />
+                          );
+                        })}
+                      </div>
+                    )
                   ) : null}
                   {query.trim() && albums.length === 0 ? (
                     <p className="empty">No albums match this search.</p>
@@ -2029,9 +2210,9 @@ export const LibraryPage = memo(function LibraryPage() {
             );
             if (activeTags.length > 0 && !stillMatches) {
               if (explorerView === 'movies') {
-                void loadMovies(query, moviePage);
+                void loadMovies(query, moviePage, moviesLimit);
               } else {
-                void loadTracks(query, page, minRating, hideDuplicates, tagNames);
+                void loadTracks(query, page, tracksLimit, minRating, hideDuplicates, tagNames);
               }
             }
           }}
@@ -2042,7 +2223,7 @@ export const LibraryPage = memo(function LibraryPage() {
           names={importTagNames}
           onClose={() => setImportTagNames([])}
           onImported={() => {
-            void loadTracks(query, page, minRating, hideDuplicates, tagNames);
+            void loadTracks(query, page, tracksLimit, minRating, hideDuplicates, tagNames);
             if (selectedPlaylistId != null) {
               void loadPlaylistDetail(selectedPlaylistId);
             }
@@ -2063,7 +2244,7 @@ export const LibraryPage = memo(function LibraryPage() {
         open={lyricSearchTrack != null}
         track={lyricSearchTrack}
         onClose={() => setLyricSearchTrack(null)}
-        onApplied={() => void loadTracks(query, page)}
+        onApplied={() => void loadTracks(query, page, tracksLimit)}
       />
 
       <TrackMetadataModal
@@ -2088,14 +2269,18 @@ export const LibraryPage = memo(function LibraryPage() {
 function LibraryExplorerPane({
   children,
   explorerView,
+  explorerLayout,
   onExplorerViewChange,
+  onExplorerLayoutChange,
   playPageCount,
   playPageLabel,
   onPlayPage,
 }: {
   children: ReactNode;
   explorerView: ExplorerView;
+  explorerLayout: ExplorerLayout;
   onExplorerViewChange: (view: ExplorerView) => void;
+  onExplorerLayoutChange: (layout: ExplorerLayout) => void;
   playPageCount: number;
   playPageLabel: string;
   onPlayPage: () => void;
@@ -2114,41 +2299,67 @@ function LibraryExplorerPane({
         <PaneAccordionTrigger pane="library">
           <h2>Explorer</h2>
         </PaneAccordionTrigger>
-        {paneOpen && (
-          <div
-            className="explorer-view-tabs"
-            role="tablist"
-            aria-label="Explorer view"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={explorerView === 'tracks'}
-              className={explorerView === 'tracks' ? 'is-active' : undefined}
-              onClick={() => onExplorerViewChange('tracks')}
+        {paneOpen ? (
+          <div className="explorer-toolbar-group">
+            <div
+              className="explorer-view-tabs"
+              role="tablist"
+              aria-label="Explorer view"
             >
-              Tracks
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={explorerView === 'albums'}
-              className={explorerView === 'albums' ? 'is-active' : undefined}
-              onClick={() => onExplorerViewChange('albums')}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={explorerView === 'tracks'}
+                className={explorerView === 'tracks' ? 'is-active' : undefined}
+                onClick={() => onExplorerViewChange('tracks')}
+              >
+                Tracks
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={explorerView === 'albums'}
+                className={explorerView === 'albums' ? 'is-active' : undefined}
+                onClick={() => onExplorerViewChange('albums')}
+              >
+                Albums
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={explorerView === 'movies'}
+                className={explorerView === 'movies' ? 'is-active' : undefined}
+                onClick={() => onExplorerViewChange('movies')}
+              >
+                Movies
+              </button>
+            </div>
+            <div
+              className="explorer-layout-toggle"
+              role="group"
+              aria-label="Explorer layout"
             >
-              Albums
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={explorerView === 'movies'}
-              className={explorerView === 'movies' ? 'is-active' : undefined}
-              onClick={() => onExplorerViewChange('movies')}
-            >
-              Movies
-            </button>
+              <button
+                type="button"
+                aria-pressed={explorerLayout === 'list'}
+                className={explorerLayout === 'list' ? 'is-active' : undefined}
+                title="List view"
+                onClick={() => onExplorerLayoutChange('list')}
+              >
+                <FiList aria-hidden />
+              </button>
+              <button
+                type="button"
+                aria-pressed={explorerLayout === 'grid'}
+                className={explorerLayout === 'grid' ? 'is-active' : undefined}
+                title="Grid view"
+                onClick={() => onExplorerLayoutChange('grid')}
+              >
+                <FiGrid aria-hidden />
+              </button>
+            </div>
           </div>
-        )}
+        ) : null}
         {paneOpen && (
           <button
             type="button"

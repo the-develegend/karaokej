@@ -3,7 +3,7 @@ import { AlbumDto, TrackDto } from '@karaokej/shared';
 import { FiChevronDown, FiChevronRight, FiPlay, FiPlus } from 'react-icons/fi';
 import { albumDragId } from '../dnd/dragIds';
 import { CoverArt } from './CoverArt';
-import { DraggableTrackRow } from './DraggableTrackRow';
+import { AlbumExplorerTrackList } from './AlbumExplorerTrackList';
 import { isInteractiveTrackTarget } from './TrackMain';
 import { ArtistSearchTerms } from './TrackSearchTerm';
 
@@ -157,41 +157,27 @@ export function AlbumExplorerSection({
         </div>
       </div>
       {expanded ? (
-        <ul id={tracksId} className="track-list album-explorer-tracks">
-          {album.tracks.map((track, index) => {
-            const rank = rankOffset + index;
-            const selected = selectedTrackIds.has(track.id);
-            const batchTrackIds = selected ? orderedSelectedTrackIds : [track.id];
-            const batchDragging =
-              activeTrackDragIds != null &&
-              activeTrackDragIds.length > 1 &&
-              selected &&
-              activeTrackDragIds.includes(track.id);
-            return (
-              <DraggableTrackRow
-                key={track.id}
-                track={track}
-                selected={selected}
-                batchDragging={batchDragging}
-                batchTrackIds={batchTrackIds}
-                fetching={fetchingIds.has(track.id)}
-                onFetchLyrics={onFetchLyrics}
-                onRate={onRate}
-                onApplySearchTerm={onApplySearchTerm}
-                onOpenAlbum={onOpenAlbum}
-                onPlay={onPlay}
-                onEditMetadata={onEditMetadata}
-                onRemoveAiStem={onRemoveAiStem}
-                onDeleteFile={onDeleteFile}
-                onShowCover={onShowCover}
-                onManageTags={onManageTags}
-                onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
-                onToggleSelect={() => onToggleSelect(track, rank)}
-                showTrackNo
-              />
-            );
-          })}
-        </ul>
+        <AlbumExplorerTrackList
+          album={album}
+          tracksId={tracksId}
+          rankOffset={rankOffset}
+          selectedTrackIds={selectedTrackIds}
+          orderedSelectedTrackIds={orderedSelectedTrackIds}
+          activeTrackDragIds={activeTrackDragIds}
+          fetchingIds={fetchingIds}
+          onFetchLyrics={onFetchLyrics}
+          onRate={onRate}
+          onApplySearchTerm={onApplySearchTerm}
+          onOpenAlbum={onOpenAlbum}
+          onPlay={onPlay}
+          onEditMetadata={onEditMetadata}
+          onRemoveAiStem={onRemoveAiStem}
+          onDeleteFile={onDeleteFile}
+          onShowCover={onShowCover}
+          onManageTags={onManageTags}
+          onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
+          onToggleSelect={onToggleSelect}
+        />
       ) : null}
     </section>
   );

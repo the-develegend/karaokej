@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { FiMoreVertical } from 'react-icons/fi';
 
 export interface IconMenuItem {
@@ -11,12 +11,19 @@ export interface IconMenuItem {
 interface IconMenuProps {
   items: IconMenuItem[];
   ariaLabel: string;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function IconMenu({ items, ariaLabel }: IconMenuProps) {
+export function IconMenu({ items, ariaLabel, onOpenChange }: IconMenuProps) {
   const [open, setOpen] = useState(false);
+  const [alignStart, setAlignStart] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
 
   useEffect(() => {
     if (!open) {
@@ -43,6 +50,16 @@ export function IconMenu({ items, ariaLabel }: IconMenuProps) {
     };
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!open || !panelRef.current) {
+      setAlignStart(false);
+      return;
+    }
+    const panel = panelRef.current.getBoundingClientRect();
+    const margin = 8;
+    setAlignStart(panel.left < margin);
+  }, [open, items.length]);
+
   const handleSelect = async (item: IconMenuItem) => {
     await item.onSelect();
     setOpen(false);
@@ -65,7 +82,12 @@ export function IconMenu({ items, ariaLabel }: IconMenuProps) {
       {open ? (
         <div
           id={menuId}
-          className="icon-menu-panel"
+          ref={panelRef}
+          className={
+            alignStart
+              ? 'icon-menu-panel icon-menu-panel-align-start'
+              : 'icon-menu-panel'
+          }
           role="menu"
           aria-label={ariaLabel}
         >

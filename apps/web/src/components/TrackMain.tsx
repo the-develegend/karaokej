@@ -52,7 +52,10 @@ export function TrackMain({
                 <TrackSearchTerm
                   key={`album-${index}`}
                   term={segment.text}
-                  onApplySearchTerm={() => onOpenAlbum(track)}
+                  onApplySearchTerm={() => {
+                    onApplySearchTerm?.(segment.text);
+                    onOpenAlbum(track);
+                  }}
                 />
               );
             }
@@ -81,7 +84,7 @@ export function isInteractiveTrackTarget(target: EventTarget | null): boolean {
     target instanceof Element &&
     Boolean(
       target.closest(
-        'button, a, input, .track-search-term, .icon-menu, .star-rating, .status-icon',
+        'button, a, input, .track-search-term, .icon-menu, .star-rating, .status-icon, .track-grid-cover-actions',
       ),
     )
   );
