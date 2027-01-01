@@ -17,6 +17,7 @@ import {
   FiChevronsRight,
   FiPlay,
   FiPlus,
+  FiX,
 } from 'react-icons/fi';
 import { LuDices, LuHistory } from 'react-icons/lu';
 import {
@@ -140,6 +141,7 @@ export const LibraryPage = memo(function LibraryPage() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyCursor, setHistoryCursor] = useState<number | null>(null);
   const skipHistoryRecordRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [page, setPage] = useState(1);
   const [fetchingIds, setFetchingIds] = useState<Set<number>>(new Set());
   const [tracks, setTracks] = useState<TrackDto[]>([]);
@@ -600,6 +602,17 @@ export const LibraryPage = memo(function LibraryPage() {
   const onSearch = (event: FormEvent) => {
     event.preventDefault();
     applySearch(inputValue);
+  };
+
+  const clearSearchInput = () => {
+    skipHistoryRecordRef.current = false;
+    setHistoryCursor(null);
+    setInputValue('');
+    setQuery('');
+    setPage(1);
+    setAlbumPage(1);
+    setMoviePage(1);
+    searchInputRef.current?.focus();
   };
 
   const resetSearch = () => {
@@ -1419,17 +1432,31 @@ export const LibraryPage = memo(function LibraryPage() {
           >
             <FiArrowLeft aria-hidden />
           </button>
-          <input
-            name="q"
-            placeholder="Search title, artist, album"
-            value={inputValue}
-            onChange={(event) => {
-              skipHistoryRecordRef.current = false;
-              setHistoryCursor(null);
-              setInputValue(event.target.value);
-            }}
-            autoComplete="off"
-          />
+          <div className="search-field">
+            <input
+              ref={searchInputRef}
+              name="q"
+              placeholder="Search title, artist, album"
+              value={inputValue}
+              onChange={(event) => {
+                skipHistoryRecordRef.current = false;
+                setHistoryCursor(null);
+                setInputValue(event.target.value);
+              }}
+              autoComplete="off"
+            />
+            {inputValue !== '' ? (
+              <button
+                type="button"
+                className="search-clear"
+                onClick={clearSearchInput}
+                title="Clear search"
+                aria-label="Clear search"
+              >
+                <FiX aria-hidden />
+              </button>
+            ) : null}
+          </div>
           {explorerView !== 'movies' ? (
           <button
             type="button"
@@ -1487,8 +1514,13 @@ export const LibraryPage = memo(function LibraryPage() {
           <button type="button" onClick={openFilters}>
             {filtersButtonLabel(filterCount)}
           </button>
-          <button type="button" disabled={searchIsClear} onClick={resetSearch}>
-            Reset
+          <button
+            type="button"
+            disabled={searchIsClear}
+            onClick={resetSearch}
+            title="Clear search and all filters"
+          >
+            Clear all
           </button>
         </form>
         <button
