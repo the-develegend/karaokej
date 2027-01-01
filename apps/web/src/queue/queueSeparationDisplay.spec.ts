@@ -30,6 +30,9 @@ const baseItem: QueueItemDto = {
     musicbrainzArtistId: null,
     tags: [],
     libraryPlacement: 'organized' as const,
+    sampleAccurateLoop: false,
+    loopStartMs: null,
+    loopEndMs: null,
   },
   stem: null,
 };

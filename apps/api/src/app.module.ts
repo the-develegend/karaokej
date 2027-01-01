@@ -25,6 +25,7 @@ import { SettingsController } from './settings/settings.controller';
 import { ToolCheckService } from './settings/tool-check.service';
 import { ToolPathsStatusService } from './settings/tool-paths-status.service';
 import { RatingService } from './rating/rating.service';
+import { LoopSettingsService } from './loop/loop-settings.service';
 import { TrackMetadataService } from './metadata/track-metadata.service';
 import { PlaylistsController } from './playlists/playlists.controller';
 import { PlaylistsService } from './playlists/playlists.service';
@@ -98,6 +99,7 @@ import { AcoustIdMetadataClient } from './metadata-search/acoustid.client';
     ToolCheckService,
     ToolPathsStatusService,
     RatingService,
+    LoopSettingsService,
     TrackMetadataService,
     PlaylistsService,
     YtsaverService,

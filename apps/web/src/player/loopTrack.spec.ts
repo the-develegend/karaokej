@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  didBufferLoopWrap,
   didMediaLoopWrap,
   shouldSkipLoopRestartSeek,
   shouldUseNativeTrackLoop,
+  shouldUseSampleAccurateBufferLoop,
 } from './loopTrack';
 
 describe('didMediaLoopWrap', () => {
@@ -72,6 +74,17 @@ describe('shouldUseNativeTrackLoop', () => {
     ).toBe(true);
   });
 
+  it('detects buffer loop wraps inside the trim region', () => {
+    expect(
+      didBufferLoopWrap({
+        previousPositionSec: 4.98,
+        currentPositionSec: 0.02,
+        loopStartSec: 0,
+        loopEndSec: 5,
+      }),
+    ).toBe(true);
+  });
+
   it('keeps split movies on the part-aware restart path', () => {
     expect(
       shouldUseNativeTrackLoop({
@@ -81,5 +94,54 @@ describe('shouldUseNativeTrackLoop', () => {
       }),
     ).toBe(false);
     expect(shouldUseNativeTrackLoop({ loopTrack: false })).toBe(false);
+  });
+});
+
+describe('shouldUseSampleAccurateBufferLoop', () => {
+  const baseTrack = {
+    id: 1,
+    relativePath: 'a.mp3',
+    title: 'A',
+    artist: null,
+    album: null,
+    albumArtist: null,
+    trackNo: null,
+    durationMs: 5_000,
+    format: 'mp3' as const,
+    lyricStatus: 'missing' as const,
+    lyricSource: null,
+    rating: null,
+    year: null,
+    genres: [],
+    metadataStatus: 'ready' as const,
+    audioVersion: 1,
+    karaokeStemStatus: null,
+    coverGroup: null,
+    coverVersion: null,
+    coverStatus: 'pending' as const,
+    musicbrainzArtistId: null,
+    tags: [],
+    libraryPlacement: 'organized' as const,
+    sampleAccurateLoop: true,
+    loopStartMs: null,
+    loopEndMs: null,
+  };
+
+  it('uses the buffer path only when loop track is on and the flag is set', () => {
+    expect(
+      shouldUseSampleAccurateBufferLoop({ loopTrack: true, track: baseTrack }),
+    ).toBe(true);
+    expect(
+      shouldUseSampleAccurateBufferLoop({
+        loopTrack: false,
+        track: baseTrack,
+      }),
+    ).toBe(false);
+    expect(
+      shouldUseSampleAccurateBufferLoop({
+        loopTrack: true,
+        track: { ...baseTrack, sampleAccurateLoop: false },
+      }),
+    ).toBe(false);
   });
 });

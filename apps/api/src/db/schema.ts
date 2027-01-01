@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS tracks (
   media_kind TEXT NOT NULL DEFAULT 'audio',
   language TEXT,
   plot TEXT,
+  sample_accurate_loop INTEGER NOT NULL DEFAULT 0,
+  loop_start_ms INTEGER,
+  loop_end_ms INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

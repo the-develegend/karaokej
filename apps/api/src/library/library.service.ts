@@ -119,7 +119,8 @@ const TRACK_SELECT_COLUMNS = `
   id, relative_path, format, size_bytes, mtime_ms, title, artist, album, album_artist,
   track_no, duration_ms, lyric_status, lyric_source, lyric_checked_at, lrclib_id,
   fingerprint, rating, year, genres, metadata_status, cover_group, musicbrainz_artist_id,
-  available, media_kind, language, created_at, updated_at
+  available, media_kind, language, sample_accurate_loop, loop_start_ms, loop_end_ms,
+  created_at, updated_at
 `;
 
 const DEDUPE_PARTITION = `

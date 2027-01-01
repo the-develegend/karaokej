@@ -7,6 +7,7 @@ import {
 import {
   FakeAudioContext,
   createFakeAudioElement,
+  type FakeAudioNode,
 } from './fakeAudioContext';
 
 describe('KaraokeAudioEngine', () => {
@@ -47,6 +48,39 @@ describe('KaraokeAudioEngine', () => {
     expect(engine.getReductionProcessor().getMixLevel()).toBe(0);
     const analysers = fakeCtx.nodes.filter((n) => n.type === 'AnalyserNode');
     expect(analysers).toHaveLength(1);
+  });
+
+  it('routes external playback to the speakers while karaoke is off', async () => {
+    engine.applyState(defaultKaraokeState(), null);
+    await engine.sync();
+    const output = fakeCtx.createGain();
+
+    await expect(
+      engine.connectExternalPlayback(output as unknown as AudioNode),
+    ).resolves.toBe(true);
+
+    const passthrough = engine.getPassthroughOutput() as unknown as FakeAudioNode;
+    expect(output.outputs).toContain(passthrough);
+    expect(passthrough.gain?.value).toBe(1);
+    expect(passthrough.outputs[0]?.outputs).toContain(fakeCtx.destination);
+    expect(
+      fakeCtx.nodes.some((n) => n.type === 'MediaElementAudioSourceNode'),
+    ).toBe(false);
+  });
+
+  it('reports external playback as inaudible when the context stays suspended', async () => {
+    const suspendedCtx = new FakeAudioContext('suspended', false);
+    const suspended = new KaraokeAudioEngine({
+      create: () => suspendedCtx as unknown as AudioContext,
+    });
+    suspended.bind(audio);
+    await expect(
+      suspended.connectExternalPlayback(
+        suspendedCtx.createGain() as unknown as AudioNode,
+      ),
+    ).resolves.toBe(false);
+    await expect(suspended.ensureContext()).resolves.toBeNull();
+    suspended.dispose();
   });
 
   it('creates exactly one context and source when enabling karaoke', async () => {
@@ -242,6 +276,9 @@ describe('KaraokeAudioEngine', () => {
         musicbrainzArtistId: null,
         tags: [],
         libraryPlacement: 'organized' as const,
+        sampleAccurateLoop: false,
+        loopStartMs: null,
+        loopEndMs: null,
       },
     );
     await engine.sync();

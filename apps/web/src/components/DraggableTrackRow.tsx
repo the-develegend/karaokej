@@ -21,6 +21,7 @@ interface DraggableTrackRowProps {
   fetching: boolean;
   onFetchLyrics: (trackId: number) => void;
   onRate: (trackId: number, rating: number) => void;
+  onToggleSampleAccurateLoop: (track: TrackDto) => void;
   onApplySearchTerm: (term: string) => void;
   onOpenAlbum?: (track: TrackDto) => void;
   onPlay: (track: TrackDto) => void;
@@ -41,6 +42,7 @@ export function DraggableTrackRow({
   fetching,
   onFetchLyrics,
   onRate,
+  onToggleSampleAccurateLoop,
   onApplySearchTerm,
   onOpenAlbum,
   onPlay,
@@ -224,6 +226,13 @@ export function DraggableTrackRow({
                     id: 'artist-bio',
                     label: 'Artist bio',
                     onSelect: () => onShowCover(track),
+                  },
+                  {
+                    id: 'sample-accurate-loop',
+                    label: track.sampleAccurateLoop
+                      ? 'Disable sample-accurate loop'
+                      : 'Sample-accurate loop',
+                    onSelect: () => onToggleSampleAccurateLoop(track),
                   },
                 ]),
             {

@@ -133,7 +133,8 @@ export class SessionService implements OnModuleDestroy {
            t.title, t.artist, t.album, t.album_artist, t.track_no, t.duration_ms,
            t.lyric_status, t.lyric_source, t.lyric_checked_at, t.lrclib_id,
            t.fingerprint, t.rating, t.year, t.genres, t.cover_group, t.media_kind,
-           t.language, t.created_at, t.updated_at
+           t.language, t.sample_accurate_loop, t.loop_start_ms, t.loop_end_ms,
+           t.created_at, t.updated_at
          FROM queue_items q
          JOIN tracks t ON t.id = q.track_id
          ORDER BY q.position ASC, q.id ASC`,

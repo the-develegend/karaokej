@@ -45,6 +45,9 @@ export interface TrackRow {
   mood_extra?: string | null;
   available: number;
   plot?: string | null;
+  sample_accurate_loop?: number;
+  loop_start_ms?: number | null;
+  loop_end_ms?: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -121,6 +124,9 @@ export function trackToDto(
     musicbrainzArtistId: row.musicbrainz_artist_id ?? null,
     tags,
     libraryPlacement,
+    sampleAccurateLoop: Boolean(row.sample_accurate_loop),
+    loopStartMs: row.loop_start_ms ?? null,
+    loopEndMs: row.loop_end_ms ?? null,
   };
 }
 

@@ -79,6 +79,7 @@ interface WorkspaceDndProps {
   onShowCover?: (track: TrackDto) => void;
   onApplySearchTerm?: (term: string) => void;
   onManageTags?: (track: TrackDto) => void;
+  onToggleSampleAccurateLoop?: (track: TrackDto) => void;
   revealQueueItemId?: number | null;
   onRevealQueueItem?: () => void;
   resetViewRef?: MutableRefObject<(() => void) | null>;
@@ -115,6 +116,7 @@ export function WorkspaceDnd({
   onShowCover,
   onApplySearchTerm,
   onManageTags,
+  onToggleSampleAccurateLoop,
   revealQueueItemId = null,
   onRevealQueueItem,
   resetViewRef,
@@ -485,6 +487,7 @@ export function WorkspaceDnd({
               onShowCover={onShowCover}
               onApplySearchTerm={onApplySearchTerm}
               onManageTags={onManageTags}
+              onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
               durationByTrackId={durationByTrackId}
             />
           </WorkspacePaneSlot>
@@ -516,6 +519,7 @@ export function WorkspaceDnd({
               onShowCover={onShowCover}
               onApplySearchTerm={onApplySearchTerm}
               onManageTags={onManageTags}
+              onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
               revealQueueItemId={revealQueueItemId}
               onRevealQueueItem={onRevealQueueItem}
             />
@@ -587,6 +591,7 @@ function QueuePane({
   onShowCover,
   onApplySearchTerm,
   onManageTags,
+  onToggleSampleAccurateLoop,
   revealQueueItemId,
   onRevealQueueItem,
 }: {
@@ -600,6 +605,7 @@ function QueuePane({
   onShowCover?: (track: TrackDto) => void;
   onApplySearchTerm?: (term: string) => void;
   onManageTags?: (track: TrackDto) => void;
+  onToggleSampleAccurateLoop?: (track: TrackDto) => void;
   revealQueueItemId?: number | null;
   onRevealQueueItem?: () => void;
   loopQueue: boolean;
@@ -717,6 +723,7 @@ function QueuePane({
             onShowCover={onShowCover}
             onApplySearchTerm={onApplySearchTerm}
             onManageTags={onManageTags}
+            onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
             revealQueueItemId={revealQueueItemId}
             onRevealQueueItem={onRevealQueueItem}
           />

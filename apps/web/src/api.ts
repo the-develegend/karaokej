@@ -347,6 +347,18 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ rating }),
     }),
+  setTrackLoopSettings: (
+    trackId: number,
+    settings: {
+      sampleAccurateLoop?: boolean;
+      loopStartMs?: number | null;
+      loopEndMs?: number | null;
+    },
+  ) =>
+    request<TrackDto>(`/api/tracks/${trackId}/loop`, {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
   searchTrackMetadata: (
     trackId: number,
     body: MetadataSearchRequestDto,

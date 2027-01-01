@@ -17,6 +17,8 @@ import { Request, Response } from 'express';
 import { LibraryService } from '../library/library.service';
 import { LyricsService } from '../lyrics/lyrics.service';
 import { RatingService } from '../rating/rating.service';
+import { LoopSettingsService } from '../loop/loop-settings.service';
+import type { TrackLoopSettingsDto } from '@karaokej/shared';
 import { TrackMetadataService } from '../metadata/track-metadata.service';
 import { TrackMoveService } from '../library/track-move.service';
 import { SeparationService } from '../karaoke/separation.service';
@@ -72,6 +74,7 @@ export class TracksController {
     private readonly lyrics: LyricsService,
     private readonly stream: StreamService,
     private readonly ratings: RatingService,
+    private readonly loopSettings: LoopSettingsService,
     private readonly metadata: TrackMetadataService,
     private readonly metadataSearch: MetadataSearchService,
     private readonly trackMove: TrackMoveService,
@@ -246,6 +249,14 @@ export class TracksController {
     @Body() body: { rating?: unknown },
   ) {
     return this.ratings.setRating(id, body?.rating);
+  }
+
+  @Put(':id/loop')
+  setLoopSettings(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: Partial<TrackLoopSettingsDto>,
+  ) {
+    return this.loopSettings.setLoopSettings(id, body);
   }
 
   @Get(':id/metadata')

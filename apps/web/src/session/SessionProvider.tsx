@@ -25,6 +25,7 @@ import {
   resolveAudioSrc,
 } from '../audio/resolveAudioSrc';
 import type { VideoPlaybackMode } from '@karaokej/shared';
+import { BufferLoopPlayer } from '../audio/bufferLoopPlayer';
 import { getKaraokeEngine } from '../audio/karaokeEngine';
 import {
   crossfadeGains,
@@ -37,9 +38,11 @@ import {
 } from '../player/crossfade';
 import { seekBarDurationLabelMs } from '../player/seekBar';
 import {
+  didBufferLoopWrap,
   didMediaLoopWrap,
   shouldSkipLoopRestartSeek,
   shouldUseNativeTrackLoop,
+  shouldUseSampleAccurateBufferLoop,
 } from '../player/loopTrack';
 import { MovieVideoStage } from '../components/MovieVideoStage';
 import {
@@ -153,6 +156,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const applyGenerationRef = useRef(0);
   const stateRef = useRef(state);
   const liveAudioDurationMsRef = useRef(0);
+  const bufferLoopPlayerRef = useRef<BufferLoopPlayer | null>(null);
+  const bufferLoopActiveRef = useRef(false);
+  const lastBufferPositionSecRef = useRef(0);
+  const [bufferLoopEpoch, setBufferLoopEpoch] = useState(0);
 
   stateRef.current = state;
 
@@ -186,6 +193,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const swapPrimaryIncoming = useCallback(() => {
     primaryIsARef.current = !primaryIsARef.current;
+  }, []);
+
+  const teardownBufferLoop = useCallback(() => {
+    bufferLoopActiveRef.current = false;
+    const player = bufferLoopPlayerRef.current;
+    bufferLoopPlayerRef.current = null;
+    player?.release();
+    karaokeEngineRef.current.setExternalPlaybackOutput(null);
+    const primary = primaryIsARef.current ? audioARef.current : audioBRef.current;
+    if (primary) {
+      primary.muted = false;
+    }
   }, []);
 
   const clearIncomingElement = useCallback((incoming: HTMLAudioElement | null) => {
@@ -794,8 +813,41 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       mediaKind: currentTrack.mediaKind,
       partCount: currentTrack.partCount,
     });
-    primary.loop = nativeLoop;
+    const bufferLoopActive = bufferLoopActiveRef.current;
+    primary.loop = bufferLoopActive ? false : nativeLoop;
     primary.preload = nativeLoop ? 'auto' : 'metadata';
+
+    if (bufferLoopActive) {
+      primary.muted = true;
+      primary.pause();
+      const bufferPlayer = bufferLoopPlayerRef.current;
+      if (bufferPlayer) {
+        bufferPlayer.setVolume(state.playback.volume);
+        // Each wrap makes the server report a seek to 0. The buffer has already
+        // wrapped, so seeking again would restart it and break the seamless loop.
+        const skipBufferRestartSeek = shouldSkipLoopRestartSeek({
+          loopTrack: state.playback.loopTrack,
+          trackChanged,
+          positionMs: state.playback.positionMs,
+          currentTimeSec:
+            bufferPlayer.getPositionSec() - bufferPlayer.getLoopRegion().loopStart,
+          paused: !bufferPlayer.isPlaying(),
+        });
+        if ((trackChanged || seekChanged) && !skipBufferRestartSeek) {
+          bufferPlayer.seek(state.playback.positionMs);
+        }
+        if (state.playback.status === 'playing') {
+          bufferPlayer.play();
+        } else {
+          bufferPlayer.pause();
+        }
+        setPositionMs(bufferPlayer.getPositionMs());
+      }
+      applyingRemote.current = false;
+      return;
+    }
+
+    primary.muted = false;
 
     if (!crossfadeRef.current?.active) {
       primary.volume = state.playback.volume;
@@ -846,6 +898,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     maybeUpdateCrossfade,
     state.karaoke,
     state.playback.loopTrack,
+    bufferLoopEpoch,
     state.playback.partIndex,
     state.playback.playerClientId,
     state.playback.seekSeq,
@@ -877,10 +930,128 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [currentTrack, getPrimary, isPlayer, state.karaoke]);
 
   useEffect(() => {
+    if (!isPlayer || !currentTrack || isMovieTrack(currentTrack)) {
+      teardownBufferLoop();
+      return;
+    }
+    const wantsBuffer = shouldUseSampleAccurateBufferLoop({
+      loopTrack: state.playback.loopTrack,
+      track: currentTrack,
+    });
+    if (!wantsBuffer) {
+      teardownBufferLoop();
+      return;
+    }
+
+    let cancelled = false;
+    const load = async () => {
+      const engine = karaokeEngineRef.current;
+      const ctx = await engine.ensureContext();
+      if (!ctx || cancelled) {
+        return;
+      }
+      const primary = getPrimary();
+      if (primary && primary instanceof HTMLAudioElement) {
+        engine.bind(primary);
+      }
+      const url = resolveAudioSrc(currentTrack, state.karaoke);
+      teardownBufferLoop();
+      if (cancelled) {
+        return;
+      }
+      const player = new BufferLoopPlayer(ctx);
+      const ok = await player.loadFromUrl(url, currentTrack);
+      if (!ok || cancelled) {
+        player.release();
+        return;
+      }
+      // Only silence the element once the buffer is known to reach the speakers.
+      const connected = await engine.connectExternalPlayback(player.output);
+      if (!connected || cancelled) {
+        if (engine.getExternalPlaybackOutput() === player.output) {
+          engine.setExternalPlaybackOutput(null);
+        }
+        player.release();
+        return;
+      }
+      engine.applyState(stateRef.current.karaoke, currentTrack);
+      // Take over from wherever the element has got to while we were decoding.
+      const element = getPrimary();
+      player.seek(
+        element && element.readyState >= 1
+          ? element.currentTime * 1000
+          : stateRef.current.playback.positionMs,
+      );
+      bufferLoopPlayerRef.current = player;
+      bufferLoopActiveRef.current = true;
+      lastBufferPositionSecRef.current = player.getPositionSec();
+      setBufferLoopEpoch((value) => value + 1);
+    };
+    void load();
     return () => {
+      cancelled = true;
+      teardownBufferLoop();
+    };
+  }, [
+    currentTrack?.audioVersion,
+    currentTrack?.id,
+    currentTrack?.loopEndMs,
+    currentTrack?.loopStartMs,
+    currentTrack?.sampleAccurateLoop,
+    getPrimary,
+    isPlayer,
+    state.karaoke.mode,
+    state.karaoke.stem?.status,
+    state.karaoke.stem?.url,
+    state.playback.loopTrack,
+    teardownBufferLoop,
+  ]);
+
+  useEffect(() => {
+    if (!isPlayer || !bufferLoopActiveRef.current) {
+      return;
+    }
+    let frame = 0;
+    const tick = () => {
+      const player = bufferLoopPlayerRef.current;
+      if (!player || !bufferLoopActiveRef.current) {
+        return;
+      }
+      const positionSec = player.getPositionSec();
+      const region = player.getLoopRegion();
+      if (
+        didBufferLoopWrap({
+          previousPositionSec: lastBufferPositionSecRef.current,
+          currentPositionSec: positionSec,
+          loopStartSec: region.loopStart,
+          loopEndSec: region.loopEnd,
+        }) &&
+        !loopRestartSent.current
+      ) {
+        loopRestartSent.current = true;
+        queueMicrotask(() => {
+          void api.ended(clientId);
+        });
+      }
+      if (positionSec > region.loopStart + 0.05) {
+        loopRestartSent.current = false;
+      }
+      lastBufferPositionSecRef.current = positionSec;
+      setPositionMs(positionSec * 1000);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [bufferLoopEpoch, clientId, isPlayer, setPositionMs]);
+
+  useEffect(() => {
+    return () => {
+      teardownBufferLoop();
       karaokeEngineRef.current.dispose();
     };
-  }, []);
+  }, [teardownBufferLoop]);
 
   useEffect(() => {
     const elements = [audioARef.current, audioBRef.current, videoRef.current].filter(
@@ -905,6 +1076,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const syncPosition = (event: Event) => {
       if (!isPlayer || !isPrimaryEvent(event)) {
+        return;
+      }
+      if (bufferLoopActiveRef.current) {
         return;
       }
       const primary = getPrimary();

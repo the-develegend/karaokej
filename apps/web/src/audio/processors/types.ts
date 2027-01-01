@@ -14,7 +14,7 @@ export interface KaraokeProcessorReadiness {
 
 export interface KaraokeProcessorContext {
   context: AudioContext;
-  source: MediaElementAudioSourceNode;
+  source: AudioNode;
   destination: AudioNode;
 }
 

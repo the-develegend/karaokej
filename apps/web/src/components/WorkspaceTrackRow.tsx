@@ -20,6 +20,7 @@ interface WorkspaceTrackRowProps {
   extras?: ReactNode;
   labelMuted?: boolean;
   onManageTags?: (track: TrackDto) => void;
+  onToggleSampleAccurateLoop?: (track: TrackDto) => void;
 }
 
 export function WorkspaceTrackRow({
@@ -35,6 +36,7 @@ export function WorkspaceTrackRow({
   extras,
   labelMuted = false,
   onManageTags,
+  onToggleSampleAccurateLoop,
 }: WorkspaceTrackRowProps) {
   const playTitle = playing ? `Pause ${track.title}` : `Play ${track.title}`;
   return (
@@ -72,16 +74,31 @@ export function WorkspaceTrackRow({
         >
           <FiX aria-hidden />
         </button>
-        {onManageTags ? (
+        {onManageTags || onToggleSampleAccurateLoop ? (
           <div onPointerDown={(event) => event.stopPropagation()}>
             <IconMenu
               ariaLabel={`Actions for ${track.title}`}
               items={[
-                {
-                  id: 'manage-tags',
-                  label: 'Manage tags',
-                  onSelect: () => onManageTags(track),
-                },
+                ...(onManageTags
+                  ? [
+                      {
+                        id: 'manage-tags',
+                        label: 'Manage tags',
+                        onSelect: () => onManageTags(track),
+                      },
+                    ]
+                  : []),
+                ...(!isMovieTrack(track) && onToggleSampleAccurateLoop
+                  ? [
+                      {
+                        id: 'sample-accurate-loop',
+                        label: track.sampleAccurateLoop
+                          ? 'Disable sample-accurate loop'
+                          : 'Sample-accurate loop',
+                        onSelect: () => onToggleSampleAccurateLoop(track),
+                      },
+                    ]
+                  : []),
               ]}
             />
           </div>

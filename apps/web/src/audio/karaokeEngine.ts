@@ -28,7 +28,9 @@ type WindowWithAudio = Window &
 export class KaraokeAudioEngine {
   private audio: HTMLAudioElement | null = null;
   private ctx: AudioContext | null = null;
-  private source: MediaElementAudioSourceNode | null = null;
+  private source: AudioNode | null = null;
+  private mediaElementSource: MediaElementAudioSourceNode | null = null;
+  private externalPlaybackOutput: AudioNode | null = null;
   private passthrough = new PassthroughKaraokeProcessor();
   private reduction = new RealtimeVocalReductionProcessor();
   private ai = new AiVocalRemovalProcessor();
@@ -40,6 +42,8 @@ export class KaraokeAudioEngine {
   private aiFallback = false;
   private lastMode: KaraokeStateDto['mode'] = 'off';
   private lastSettings: KaraokeTrackSettings | null = null;
+  /** Settings last sent to the reduction graph, so a rebuild keeps the AI stem override. */
+  private lastReductionSettings: KaraokeTrackSettings | null = null;
   private lastTrack: TrackDto | null = null;
   private resumeCleanup: (() => void) | null = null;
   private readonly createContext: () => AudioContext;
@@ -62,6 +66,41 @@ export class KaraokeAudioEngine {
 
   bind(audio: HTMLAudioElement): void {
     this.audio = audio;
+  }
+
+  /**
+   * When set, karaoke pulls audio from this node instead of the bound media element.
+   * Pass null to return to element playback.
+   */
+  setExternalPlaybackOutput(node: AudioNode | null): void {
+    if (this.externalPlaybackOutput === node) {
+      return;
+    }
+    this.externalPlaybackOutput = node;
+    if (this.attached) {
+      this.rebuildGraph();
+    }
+  }
+
+  /**
+   * Route an external node to the speakers, building the graph even when karaoke is off.
+   * Resolves false when the node is not audible, so callers can keep element playback.
+   */
+  async connectExternalPlayback(node: AudioNode): Promise<boolean> {
+    this.setExternalPlaybackOutput(node);
+    this.pendingWork = this.pendingWork
+      .then(() =>
+        this.externalPlaybackOutput === node ? this.ensureAttached() : undefined,
+      )
+      .catch(() => undefined);
+    await this.pendingWork;
+    return (
+      this.attached && this.source === node && this.ctx?.state === 'running'
+    );
+  }
+
+  getExternalPlaybackOutput(): AudioNode | null {
+    return this.externalPlaybackOutput;
   }
 
   getSnapshot(): KaraokeEngineSnapshot {
@@ -105,10 +144,13 @@ export class KaraokeAudioEngine {
     } catch {
       /* ignore */
     }
+    this.mediaElementSource = null;
     void this.ctx?.close();
     this.analyser = null;
     this.masterGain = null;
     this.source = null;
+    this.mediaElementSource = null;
+    this.externalPlaybackOutput = null;
     this.ctx = null;
     this.attached = false;
     this.status = 'idle';
@@ -120,7 +162,30 @@ export class KaraokeAudioEngine {
     return this.ctx;
   }
 
-  getSource(): MediaElementAudioSourceNode | null {
+  async ensureContext(): Promise<AudioContext | null> {
+    if (!this.browserSupportsWebAudio()) {
+      return null;
+    }
+    if (!this.ctx) {
+      this.ctx = this.createContext();
+    }
+    const ctx = this.ctx;
+    if (ctx.state === 'suspended') {
+      // Browsers can leave resume() pending until a user gesture resumes the context.
+      const resumeOnGesture = () => void ctx.resume().catch(() => undefined);
+      globalThis.addEventListener?.('pointerdown', resumeOnGesture);
+      globalThis.addEventListener?.('keydown', resumeOnGesture);
+      try {
+        await ctx.resume().catch(() => undefined);
+      } finally {
+        globalThis.removeEventListener?.('pointerdown', resumeOnGesture);
+        globalThis.removeEventListener?.('keydown', resumeOnGesture);
+      }
+    }
+    return this.ctx === ctx && ctx.state === 'running' ? ctx : null;
+  }
+
+  getSource(): AudioNode | null {
     return this.source;
   }
 
@@ -178,6 +243,7 @@ export class KaraokeAudioEngine {
         state.mode === 'ai' && state.stem?.status === 'ready'
           ? { ...state.live, centerAmount: 0 }
           : state.live;
+      this.lastReductionSettings = reductionSettings;
       this.reduction.update(reductionSettings);
     } catch {
       this.status = this.attached ? 'active' : 'idle';
@@ -193,11 +259,16 @@ export class KaraokeAudioEngine {
   }
 
   private async ensureAttached(): Promise<void> {
-    if (this.attached || !this.audio) {
+    if (this.attached) {
+      return;
+    }
+    if (!this.externalPlaybackOutput && !this.audio) {
       return;
     }
     try {
-      this.ctx = this.createContext();
+      if (!this.ctx) {
+        this.ctx = this.createContext();
+      }
       if (this.ctx.state === 'suspended') {
         await this.ctx.resume().catch(() => undefined);
       }
@@ -206,28 +277,69 @@ export class KaraokeAudioEngine {
         this.setupResumeListener();
         return;
       }
-      this.source = this.ctx.createMediaElementSource(this.audio);
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 256;
-      this.analyser.smoothingTimeConstant = 0.82;
-      this.source.connect(this.analyser);
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 1;
-      this.masterGain.connect(this.ctx.destination);
-
-      const procCtx = {
-        context: this.ctx,
-        source: this.source,
-        destination: this.masterGain,
-      };
-      this.passthrough.build(procCtx);
-      this.reduction.build(procCtx);
-      this.ai.build(procCtx);
-
-      this.attached = true;
-      this.status = 'active';
+      this.rebuildGraph();
     } catch {
       this.status = 'unsupported';
+    }
+  }
+
+  private rebuildGraph(): void {
+    const ctx = this.ctx;
+    if (!ctx) {
+      return;
+    }
+    this.passthrough.dispose();
+    this.reduction.dispose();
+    this.ai.dispose();
+    try {
+      this.analyser?.disconnect();
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.masterGain?.disconnect();
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.source?.disconnect();
+    } catch {
+      /* ignore */
+    }
+
+    if (this.externalPlaybackOutput) {
+      this.source = this.externalPlaybackOutput;
+    } else if (this.audio) {
+      if (!this.mediaElementSource) {
+        this.mediaElementSource = ctx.createMediaElementSource(this.audio);
+      }
+      this.source = this.mediaElementSource;
+    } else {
+      return;
+    }
+
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 256;
+    this.analyser.smoothingTimeConstant = 0.82;
+    this.source.connect(this.analyser);
+    this.masterGain = ctx.createGain();
+    this.masterGain.gain.value = 1;
+    this.masterGain.connect(ctx.destination);
+
+    const procCtx = {
+      context: ctx,
+      source: this.source,
+      destination: this.masterGain,
+    };
+    this.passthrough.build(procCtx);
+    this.reduction.build(procCtx);
+    this.ai.build(procCtx);
+
+    this.attached = true;
+    this.status = 'active';
+    if (this.lastSettings) {
+      this.applyOutputMix(this.lastMode);
+      this.reduction.update(this.lastReductionSettings ?? this.lastSettings);
     }
   }
 

@@ -19,6 +19,7 @@ interface QueueListProps {
   onShowCover?: (track: QueueItemDto['track']) => void;
   onApplySearchTerm?: (term: string) => void;
   onManageTags?: (track: QueueItemDto['track']) => void;
+  onToggleSampleAccurateLoop?: (track: QueueItemDto['track']) => void;
   revealQueueItemId?: number | null;
   onRevealQueueItem?: () => void;
 }
@@ -30,6 +31,7 @@ export function QueueList({
   onShowCover,
   onApplySearchTerm,
   onManageTags,
+  onToggleSampleAccurateLoop,
   revealQueueItemId = null,
   onRevealQueueItem,
 }: QueueListProps) {
@@ -85,6 +87,7 @@ export function QueueList({
             onShowCover={onShowCover}
             onApplySearchTerm={onApplySearchTerm}
             onManageTags={onManageTags}
+            onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
             itemRefs={itemRefs}
           />
         ))}
@@ -101,6 +104,7 @@ function SortableQueueItem({
   onShowCover,
   onApplySearchTerm,
   onManageTags,
+  onToggleSampleAccurateLoop,
   itemRefs,
 }: {
   item: QueueItemDto;
@@ -110,6 +114,7 @@ function SortableQueueItem({
   onShowCover?: (track: QueueItemDto['track']) => void;
   onApplySearchTerm?: (term: string) => void;
   onManageTags?: (track: QueueItemDto['track']) => void;
+  onToggleSampleAccurateLoop?: (track: QueueItemDto['track']) => void;
   itemRefs: MutableRefObject<Map<number, HTMLLIElement>>;
 }) {
   const { state } = useSession();
@@ -162,6 +167,7 @@ function SortableQueueItem({
         onShowCover={onShowCover}
         onApplySearchTerm={onApplySearchTerm}
         onManageTags={onManageTags}
+        onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
         extras={
           <>
             {separation.kind === 'progress' && (

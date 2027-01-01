@@ -29,6 +29,7 @@ interface PlaylistPaneProps {
   onShowCover?: (track: TrackDto) => void;
   onApplySearchTerm?: (term: string) => void;
   onManageTags?: (track: TrackDto) => void;
+  onToggleSampleAccurateLoop?: (track: TrackDto) => void;
   durationByTrackId?: ReadonlyMap<number, number>;
 }
 
@@ -48,6 +49,7 @@ export function PlaylistPane({
   onShowCover,
   onApplySearchTerm,
   onManageTags,
+  onToggleSampleAccurateLoop,
   durationByTrackId,
 }: PlaylistPaneProps) {
   const [creating, setCreating] = useState(false);
@@ -265,6 +267,7 @@ export function PlaylistPane({
                   onShowCover={onShowCover}
                   onApplySearchTerm={onApplySearchTerm}
                   onManageTags={onManageTags}
+                  onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
                 />
               )}
             </div>

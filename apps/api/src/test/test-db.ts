@@ -89,6 +89,17 @@ export class TestDbService {
     if (!names.has('plot')) {
       this.raw.exec(`ALTER TABLE tracks ADD COLUMN plot TEXT`);
     }
+    if (!names.has('sample_accurate_loop')) {
+      this.raw.exec(
+        `ALTER TABLE tracks ADD COLUMN sample_accurate_loop INTEGER NOT NULL DEFAULT 0`,
+      );
+    }
+    if (!names.has('loop_start_ms')) {
+      this.raw.exec(`ALTER TABLE tracks ADD COLUMN loop_start_ms INTEGER`);
+    }
+    if (!names.has('loop_end_ms')) {
+      this.raw.exec(`ALTER TABLE tracks ADD COLUMN loop_end_ms INTEGER`);
+    }
     this.raw.exec(
       `CREATE INDEX IF NOT EXISTS idx_tracks_media_kind ON tracks(media_kind)`,
     );

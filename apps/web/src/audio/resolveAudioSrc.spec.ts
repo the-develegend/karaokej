@@ -26,6 +26,9 @@ const track = {
   musicbrainzArtistId: null,
   tags: [],
   libraryPlacement: 'organized' as const,
+  sampleAccurateLoop: false,
+  loopStartMs: null,
+  loopEndMs: null,
 };
 
 describe('resolveAudioSrc', () => {

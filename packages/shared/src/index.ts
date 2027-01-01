@@ -120,6 +120,18 @@ export interface TrackDto {
   tags: string[];
   /** Placement vs main library root and canonical layout path. */
   libraryPlacement: LibraryPlacement;
+  /** Use Web Audio buffer looping when loop-track is enabled. */
+  sampleAccurateLoop: boolean;
+  /** Optional manual loop start in ms; null lets the player auto-trim silence. */
+  loopStartMs: number | null;
+  /** Optional manual loop end in ms; null lets the player auto-trim silence. */
+  loopEndMs: number | null;
+}
+
+export interface TrackLoopSettingsDto {
+  sampleAccurateLoop: boolean;
+  loopStartMs: number | null;
+  loopEndMs: number | null;
 }
 
 export interface TrackPageDto {

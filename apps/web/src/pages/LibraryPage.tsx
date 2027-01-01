@@ -753,6 +753,28 @@ export const LibraryPage = memo(function LibraryPage() {
     );
   };
 
+  const toggleSampleAccurateLoop = async (track: TrackDto) => {
+    try {
+      const updated = await api.setTrackLoopSettings(track.id, {
+        sampleAccurateLoop: !track.sampleAccurateLoop,
+      });
+      patchExplorerTrack(updated);
+      setPlaylistDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((item) =>
+                item.track.id === updated.id ? { ...item, track: updated } : item,
+              ),
+            }
+          : prev,
+      );
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const setTrackRating = async (trackId: number, rating: number) => {
     try {
       const updated = await api.setTrackRating(trackId, rating);
@@ -1514,6 +1536,7 @@ export const LibraryPage = memo(function LibraryPage() {
         onShowCover={setCoverTrack}
         onApplySearchTerm={applySearch}
         onManageTags={setTagTrack}
+        onToggleSampleAccurateLoop={toggleSampleAccurateLoop}
         revealQueueItemId={revealQueueItemId}
         onRevealQueueItem={clearRevealQueueItem}
         library={({ activeTrackDragIds }) => (
@@ -1572,6 +1595,7 @@ export const LibraryPage = memo(function LibraryPage() {
                               onDeleteFile={handleDeleteFile}
                               onShowCover={setCoverTrack}
                               onManageTags={setTagTrack}
+                              onToggleSampleAccurateLoop={toggleSampleAccurateLoop}
                               onToggleSelect={() => toggleTrackSelection(track, rank)}
                             />
                           );
@@ -1619,6 +1643,7 @@ export const LibraryPage = memo(function LibraryPage() {
                               onDeleteFile={handleDeleteFile}
                               onShowCover={setCoverTrack}
                               onManageTags={setTagTrack}
+                              onToggleSampleAccurateLoop={toggleSampleAccurateLoop}
                               onToggleSelect={() => toggleTrackSelection(track, rank)}
                               showTrackNo={sort === 'album'}
                             />
@@ -1673,6 +1698,7 @@ export const LibraryPage = memo(function LibraryPage() {
                             onDeleteFile={handleDeleteFile}
                             onShowCover={setCoverTrack}
                             onManageTags={setTagTrack}
+                            onToggleSampleAccurateLoop={toggleSampleAccurateLoop}
                             onToggleSelect={toggleTrackSelection}
                           />
                         );

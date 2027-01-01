@@ -14,6 +14,7 @@ interface PlaylistItemListProps {
   onShowCover?: (track: PlaylistItemDto['track']) => void;
   onApplySearchTerm?: (term: string) => void;
   onManageTags?: (track: TrackDto) => void;
+  onToggleSampleAccurateLoop?: (track: TrackDto) => void;
 }
 
 export function PlaylistItemList({
@@ -24,6 +25,7 @@ export function PlaylistItemList({
   onShowCover,
   onApplySearchTerm,
   onManageTags,
+  onToggleSampleAccurateLoop,
 }: PlaylistItemListProps) {
   return (
     <SortableContext
@@ -46,6 +48,7 @@ export function PlaylistItemList({
             onShowCover={onShowCover}
             onApplySearchTerm={onApplySearchTerm}
             onManageTags={onManageTags}
+            onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
           />
         ))}
       </ul>
@@ -61,6 +64,7 @@ function SortablePlaylistItem({
   onShowCover,
   onApplySearchTerm,
   onManageTags,
+  onToggleSampleAccurateLoop,
 }: {
   item: PlaylistItemDto;
   onRemove: (itemId: number) => void;
@@ -69,6 +73,7 @@ function SortablePlaylistItem({
   onShowCover?: (track: PlaylistItemDto['track']) => void;
   onApplySearchTerm?: (term: string) => void;
   onManageTags?: (track: TrackDto) => void;
+  onToggleSampleAccurateLoop?: (track: TrackDto) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: playlistItemDragId(item.id),
@@ -104,6 +109,7 @@ function SortablePlaylistItem({
         onShowCover={onShowCover}
         onApplySearchTerm={onApplySearchTerm}
         onManageTags={onManageTags}
+        onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
         labelMuted={!item.available}
         extras={
           !item.available ? <span className="badge warn">Missing</span> : undefined

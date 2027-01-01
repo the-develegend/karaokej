@@ -149,6 +149,18 @@ function hitToFormValues(hit: MetadataSearchHitDto): Partial<FormSnapshot> {
   };
 }
 
+function parseOptionalLoopMs(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0) {
+    return null;
+  }
+  return Math.floor(value);
+}
+
 const PROVIDER_LABELS: Record<MetadataSearchProviderId, string> = {
   musicbrainz: 'MusicBrainz',
   discogs: 'Discogs',
@@ -178,6 +190,9 @@ export function TrackMetadataModal({
   const [musicbrainzRecordingId, setMusicbrainzRecordingId] = useState('');
   const [musicbrainzReleaseId, setMusicbrainzReleaseId] = useState('');
   const [isrc, setIsrc] = useState('');
+  const [sampleAccurateLoop, setSampleAccurateLoop] = useState(false);
+  const [loopStartMs, setLoopStartMs] = useState('');
+  const [loopEndMs, setLoopEndMs] = useState('');
   const [durationMs, setDurationMs] = useState<number | null>(null);
   const [savedBaseline, setSavedBaseline] = useState<FormSnapshot | null>(null);
   const [diskSnapshot, setDiskSnapshot] = useState<FormSnapshot | null>(null);
@@ -273,6 +288,15 @@ export function TrackMetadataModal({
   const defaultSearchProvidersRef = useRef(defaultSearchProviders);
   defaultSearchProvidersRef.current = defaultSearchProviders;
   const trackId = track?.id ?? null;
+
+  useEffect(() => {
+    if (!open || !track) {
+      return;
+    }
+    setSampleAccurateLoop(track.sampleAccurateLoop);
+    setLoopStartMs(track.loopStartMs != null ? String(track.loopStartMs) : '');
+    setLoopEndMs(track.loopEndMs != null ? String(track.loopEndMs) : '');
+  }, [open, track]);
 
   useEffect(() => {
     if (!open || trackId == null) {
@@ -446,7 +470,20 @@ export function TrackMetadataModal({
     setSaveError(null);
     setMoveFieldErrors([]);
     try {
-      const updated = await api.updateTrackMetadata(track.id, parsed.payload);
+      let updated = await api.updateTrackMetadata(track.id, parsed.payload);
+      const parsedLoopStart = parseOptionalLoopMs(loopStartMs);
+      const parsedLoopEnd = parseOptionalLoopMs(loopEndMs);
+      const loopDirty =
+        sampleAccurateLoop !== track.sampleAccurateLoop ||
+        parsedLoopStart !== track.loopStartMs ||
+        parsedLoopEnd !== track.loopEndMs;
+      if (loopDirty) {
+        updated = await api.setTrackLoopSettings(track.id, {
+          sampleAccurateLoop,
+          loopStartMs: sampleAccurateLoop ? parsedLoopStart : null,
+          loopEndMs: sampleAccurateLoop ? parsedLoopEnd : null,
+        });
+      }
       setSavedBaseline(parsed.snapshot);
       onSaved?.(updated);
     } catch (err) {
@@ -1101,6 +1138,36 @@ export function TrackMetadataModal({
                   onConfirm={setRating}
                 />
               </div>
+              <label className="metadata-loop-flag">
+                <input
+                  type="checkbox"
+                  checked={sampleAccurateLoop}
+                  onChange={(event) => setSampleAccurateLoop(event.target.checked)}
+                />
+                Sample-accurate loop
+              </label>
+              <label>
+                Loop start (ms)
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Auto-trim"
+                  disabled={!sampleAccurateLoop}
+                  value={loopStartMs}
+                  onChange={(event) => setLoopStartMs(event.target.value)}
+                />
+              </label>
+              <label>
+                Loop end (ms)
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Auto-trim"
+                  disabled={!sampleAccurateLoop}
+                  value={loopEndMs}
+                  onChange={(event) => setLoopEndMs(event.target.value)}
+                />
+              </label>
             </div>
           )}
 

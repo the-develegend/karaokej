@@ -25,6 +25,7 @@ interface AlbumExplorerSectionProps {
   onDeleteFile: (track: TrackDto) => void;
   onShowCover: (track: TrackDto) => void;
   onManageTags: (track: TrackDto) => void;
+  onToggleSampleAccurateLoop: (track: TrackDto) => void;
   onToggleSelect: (track: TrackDto, rank: number) => void;
 }
 
@@ -48,6 +49,7 @@ export function AlbumExplorerSection({
   onDeleteFile,
   onShowCover,
   onManageTags,
+  onToggleSampleAccurateLoop,
   onToggleSelect,
 }: AlbumExplorerSectionProps) {
   const rep = album.tracks[0];
@@ -144,6 +146,7 @@ export function AlbumExplorerSection({
               onDeleteFile={onDeleteFile}
               onShowCover={onShowCover}
               onManageTags={onManageTags}
+              onToggleSampleAccurateLoop={onToggleSampleAccurateLoop}
               onToggleSelect={() => onToggleSelect(track, rank)}
               showTrackNo
             />

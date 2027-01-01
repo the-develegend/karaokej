@@ -37,6 +37,9 @@ function queueItem(id: number, position: number, trackId: number): QueueItemDto 
       musicbrainzArtistId: null,
       tags: [],
       libraryPlacement: 'organized' as const,
+      sampleAccurateLoop: false,
+      loopStartMs: null,
+      loopEndMs: null,
     },
     stem: null,
   };
