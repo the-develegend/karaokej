@@ -34,6 +34,7 @@ import {
   TagMutationResultDto,
   TagRenameResultDto,
   TrackDto,
+  NowPlayingDto,
   TrackMetadataDto,
   TrackTagStateDto,
   UnmanagedTagsDto,
@@ -176,6 +177,8 @@ export const api = {
     request<TrackDto>(`/api/tracks/${trackId}/lyrics/unavailable`, {
       method: 'POST',
     }),
+  nowPlaying: (trackId: number) =>
+    request<NowPlayingDto>(`/api/tracks/${trackId}/now-playing`),
   trackArtistBio: (trackId: number) =>
     request<ArtistBioDto>(`/api/tracks/${trackId}/artist-bio`),
   chooseTrackArtistBio: (trackId: number, body: ArtistBioChooseDto) =>

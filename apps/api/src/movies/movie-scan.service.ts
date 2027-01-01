@@ -281,8 +281,8 @@ export class MovieScanService {
           `INSERT INTO tracks (
              relative_path, format, size_bytes, mtime_ms, title, artist, album,
              album_artist, track_no, duration_ms, lyric_status, rating, year, genres,
-             metadata_status, cover_group, available, media_kind, language, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, 'missing', ?, ?, ?, 'ready', ?, 1, 'movie', ?, ?, ?)
+             metadata_status, cover_group, available, media_kind, language, plot, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, 'missing', ?, ?, ?, 'ready', ?, 1, 'movie', ?, ?, ?, ?)
            ON CONFLICT(relative_path) DO UPDATE SET
              format = excluded.format,
              size_bytes = excluded.size_bytes,
@@ -293,6 +293,7 @@ export class MovieScanService {
              year = excluded.year,
              genres = excluded.genres,
              language = excluded.language,
+             plot = excluded.plot,
              metadata_status = 'ready',
              cover_group = excluded.cover_group,
              available = 1,
@@ -311,6 +312,7 @@ export class MovieScanService {
           JSON.stringify(genres),
           coverGroup,
           language,
+          nfo.plot,
           now,
           now,
         );

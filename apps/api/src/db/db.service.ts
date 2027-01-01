@@ -92,6 +92,9 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
     if (!names.has('language')) {
       this.db.exec(`ALTER TABLE tracks ADD COLUMN language TEXT`);
     }
+    if (!names.has('plot')) {
+      this.db.exec(`ALTER TABLE tracks ADD COLUMN plot TEXT`);
+    }
     this.db.exec(
       `CREATE INDEX IF NOT EXISTS idx_tracks_media_kind ON tracks(media_kind)`,
     );

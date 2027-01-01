@@ -44,6 +44,7 @@ export interface TrackRow {
   musicbrainz_artist_id: string | null;
   mood_extra?: string | null;
   available: number;
+  plot?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -103,6 +104,7 @@ export function trackToDto(
             folderName: movieFolderFromCataloguePath(row.relative_path),
           })
         : null,
+    plot: row.media_kind === 'movie' ? (row.plot ?? null) : null,
     partCount: Math.max(1, partCount),
     lyricStatus: row.lyric_status,
     lyricSource: row.lyric_source,

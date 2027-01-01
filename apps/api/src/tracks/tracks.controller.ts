@@ -32,6 +32,7 @@ import {
 } from '@karaokej/shared';
 import { MetadataSearchService } from '../metadata-search/metadata-search.service';
 import { TagsService } from '../tags/tags.service';
+import { NowPlayingService } from '../now-playing/now-playing.service';
 
 function languageKeysFromQuery(languages?: string | string[]): string[] {
   const raw =
@@ -78,6 +79,7 @@ export class TracksController {
     private readonly artistBio: ArtistBioService,
     private readonly tags: TagsService,
     private readonly videoStream: VideoStreamService,
+    private readonly nowPlaying: NowPlayingService,
   ) {}
 
   @Get()
@@ -313,6 +315,11 @@ export class TracksController {
   @Get(':id/artist-bio/extras')
   artistBioExtras(@Param('id', ParseIntPipe) id: number) {
     return this.artistBio.getExtrasForTrack(id);
+  }
+
+  @Get(':id/now-playing')
+  nowPlayingFor(@Param('id', ParseIntPipe) id: number) {
+    return this.nowPlaying.getForTrack(id);
   }
 
   @Get(':id')

@@ -122,6 +122,7 @@ export function LibraryPage() {
   const { state, isPlayer, clientId } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const confirmModal = useConfirmModal();
+  const resetViewRef = useRef<(() => void) | null>(null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<LibrarySort>(readStoredSort);
   const [explorerView, setExplorerView] = useState<ExplorerView>(readStoredExplorerView);
@@ -1453,6 +1454,13 @@ export function LibraryPage() {
             Reset
           </button>
         </form>
+        <button
+          type="button"
+          className="toolbar-reset-view"
+          onClick={() => resetViewRef.current?.()}
+        >
+          Reset view
+        </button>
         <AppTopbar
           eyebrow="I can't sing, but it's going to be..."
           title={
@@ -1481,6 +1489,7 @@ export function LibraryPage() {
       {error && <p className="error-banner">{error}</p>}
 
       <WorkspaceDnd
+        resetViewRef={resetViewRef}
         tracks={explorerTracksForDnd}
         queue={state.queue}
         currentQueueItemId={state.playback.currentQueueItemId}

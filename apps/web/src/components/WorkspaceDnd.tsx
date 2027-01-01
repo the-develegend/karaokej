@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   DndContext,
   DragEndEvent,
@@ -41,6 +41,10 @@ import { useSession } from '../session/SessionProvider';
 import { PlaylistPane } from './PlaylistPane';
 import { QueueList } from './QueueList';
 import { TrackMain } from './TrackMain';
+import { NowPlayingPane } from './NowPlayingPane';
+import { WorkspacePaneSlot } from './WorkspacePaneSlot';
+import { WorkspaceSplitter } from './WorkspaceSplitter';
+import { useWorkspaceSplit } from '../workspace/useWorkspaceSplit';
 import {
   PaneAccordionTrigger,
   paneAccordionClass,
@@ -77,6 +81,7 @@ interface WorkspaceDndProps {
   onManageTags?: (track: TrackDto) => void;
   revealQueueItemId?: number | null;
   onRevealQueueItem?: () => void;
+  resetViewRef?: MutableRefObject<(() => void) | null>;
 }
 
 type ActiveDrag =
@@ -112,6 +117,7 @@ export function WorkspaceDnd({
   onManageTags,
   revealQueueItemId = null,
   onRevealQueueItem,
+  resetViewRef,
 }: WorkspaceDndProps) {
   const [items, setItems] = useState(queue);
   const [playlistItems, setPlaylistItems] = useState(playlistDetail?.items ?? []);
@@ -404,6 +410,19 @@ export function WorkspaceDnd({
     return map;
   }, [queue, state.playback.currentTrack, liveAudioDurationMs]);
 
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const split = useWorkspaceSplit(workspaceRef);
+
+  useEffect(() => {
+    if (!resetViewRef) {
+      return;
+    }
+    resetViewRef.current = split.resetView;
+    return () => {
+      resetViewRef.current = null;
+    };
+  }, [resetViewRef, split.resetView]);
+
   return (
     <DndContext
       sensors={sensors}
@@ -414,49 +433,109 @@ export function WorkspaceDnd({
       onDragCancel={finishDrag}
     >
       <WorkspaceAccordionProvider>
-        <div className="workspace workspace-three">
-          {typeof library === 'function'
-            ? library({
-                activeTrackDragIds:
-                  active?.kind === 'track' || active?.kind === 'album'
-                    ? active.trackIds
-                    : null,
-              })
-            : library}
-          <PlaylistPane
-            summaries={playlistSummaries}
-            selectedId={selectedPlaylistId}
-            detail={detailForPane}
-            dropActivePlaylistId={dropActivePlaylistId}
-            dropLine={dropLine?.list === 'playlist' ? dropLine : null}
-            onSelect={onSelectPlaylist}
-            onCreate={onCreatePlaylist}
-            onRename={onRenamePlaylist}
-            onDelete={onDeletePlaylist}
-            onRemoveItem={onRemovePlaylistItem}
-            onPlay={onPlayPlaylist}
-            onPlayTrack={onPlayTrack}
-            onShowCover={onShowCover}
-            onApplySearchTerm={onApplySearchTerm}
-            onManageTags={onManageTags}
-            durationByTrackId={durationByTrackId}
-          />
-          <QueuePane
-            items={items}
-            currentQueueItemId={currentQueueItemId}
-            durationByTrackId={durationByTrackId}
-            dropActive={dropActive}
-            dropLine={dropLine?.list === 'queue' ? dropLine : null}
-            onClearQueue={onClearQueue}
-            onShuffleQueue={onShuffleQueue}
-            loopQueue={loopQueue}
-            onToggleLoopQueue={onToggleLoopQueue}
-            onShowCover={onShowCover}
-            onApplySearchTerm={onApplySearchTerm}
-            onManageTags={onManageTags}
-            revealQueueItemId={revealQueueItemId}
-            onRevealQueueItem={onRevealQueueItem}
-          />
+        <div
+          ref={workspaceRef}
+          className={`workspace workspace-three${split.enabled ? ' is-split' : ''}`}
+          style={split.columns ? { gridTemplateColumns: split.columns } : undefined}
+        >
+          <WorkspacePaneSlot
+            pane="library"
+            splitEnabled={split.enabled}
+            collapsed={split.layout.collapsed.library}
+            onExpand={split.expand}
+          >
+            {typeof library === 'function'
+              ? library({
+                  activeTrackDragIds:
+                    active?.kind === 'track' || active?.kind === 'album'
+                      ? active.trackIds
+                      : null,
+                })
+              : library}
+          </WorkspacePaneSlot>
+          {split.enabled ? (
+            <WorkspaceSplitter
+              index={0}
+              onPointerDown={split.onSplitterPointerDown}
+              onPointerMove={split.onSplitterPointerMove}
+              onPointerUp={split.onSplitterPointerUp}
+              onKeyDown={split.onSplitterKeyDown}
+            />
+          ) : null}
+          <WorkspacePaneSlot
+            pane="playlists"
+            splitEnabled={split.enabled}
+            collapsed={split.layout.collapsed.playlists}
+            onExpand={split.expand}
+          >
+            <PlaylistPane
+              summaries={playlistSummaries}
+              selectedId={selectedPlaylistId}
+              detail={detailForPane}
+              dropActivePlaylistId={dropActivePlaylistId}
+              dropLine={dropLine?.list === 'playlist' ? dropLine : null}
+              onSelect={onSelectPlaylist}
+              onCreate={onCreatePlaylist}
+              onRename={onRenamePlaylist}
+              onDelete={onDeletePlaylist}
+              onRemoveItem={onRemovePlaylistItem}
+              onPlay={onPlayPlaylist}
+              onPlayTrack={onPlayTrack}
+              onShowCover={onShowCover}
+              onApplySearchTerm={onApplySearchTerm}
+              onManageTags={onManageTags}
+              durationByTrackId={durationByTrackId}
+            />
+          </WorkspacePaneSlot>
+          {split.enabled ? (
+            <WorkspaceSplitter
+              index={1}
+              onPointerDown={split.onSplitterPointerDown}
+              onPointerMove={split.onSplitterPointerMove}
+              onPointerUp={split.onSplitterPointerUp}
+              onKeyDown={split.onSplitterKeyDown}
+            />
+          ) : null}
+          <WorkspacePaneSlot
+            pane="queue"
+            splitEnabled={split.enabled}
+            collapsed={split.layout.collapsed.queue}
+            onExpand={split.expand}
+          >
+            <QueuePane
+              items={items}
+              currentQueueItemId={currentQueueItemId}
+              durationByTrackId={durationByTrackId}
+              dropActive={dropActive}
+              dropLine={dropLine?.list === 'queue' ? dropLine : null}
+              onClearQueue={onClearQueue}
+              onShuffleQueue={onShuffleQueue}
+              loopQueue={loopQueue}
+              onToggleLoopQueue={onToggleLoopQueue}
+              onShowCover={onShowCover}
+              onApplySearchTerm={onApplySearchTerm}
+              onManageTags={onManageTags}
+              revealQueueItemId={revealQueueItemId}
+              onRevealQueueItem={onRevealQueueItem}
+            />
+          </WorkspacePaneSlot>
+          {split.enabled ? (
+            <WorkspaceSplitter
+              index={2}
+              onPointerDown={split.onSplitterPointerDown}
+              onPointerMove={split.onSplitterPointerMove}
+              onPointerUp={split.onSplitterPointerUp}
+              onKeyDown={split.onSplitterKeyDown}
+            />
+          ) : null}
+          <WorkspacePaneSlot
+            pane="nowPlaying"
+            splitEnabled={split.enabled}
+            collapsed={split.layout.collapsed.nowPlaying}
+            onExpand={split.expand}
+          >
+            <NowPlayingPane />
+          </WorkspacePaneSlot>
         </div>
       </WorkspaceAccordionProvider>
       <DragOverlay>

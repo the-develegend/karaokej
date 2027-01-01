@@ -37,6 +37,9 @@ import { KaraokeService } from './karaoke/karaoke.service';
 import { SeparationService } from './karaoke/separation.service';
 import { CoversController } from './covers/covers.controller';
 import { CoverService } from './covers/cover.service';
+import { FanartController } from './covers/fanart.controller';
+import { FanartService } from './covers/fanart.service';
+import { NowPlayingService } from './now-playing/now-playing.service';
 import { AudioDbClient } from './artist-bio/audiodb.client';
 import { DeezerClient } from './artist-bio/deezer.client';
 import { ArtistBioService } from './artist-bio/artist-bio.service';
@@ -74,6 +77,7 @@ import { AcoustIdMetadataClient } from './metadata-search/acoustid.client';
     ExternalController,
     KaraokeController,
     CoversController,
+    FanartController,
     TagsController,
   ],
   providers: [
@@ -102,6 +106,8 @@ import { AcoustIdMetadataClient } from './metadata-search/acoustid.client';
     KaraokeService,
     SeparationService,
     CoverService,
+    FanartService,
+    NowPlayingService,
     AudioDbClient,
     DeezerClient,
     ArtistBioService,

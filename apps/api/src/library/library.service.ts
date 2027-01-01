@@ -263,6 +263,17 @@ export class LibraryService implements OnModuleInit {
       .get(id) as TrackRow | undefined;
   }
 
+  getTrackByCoverGroup(groupKey: string): TrackRow | undefined {
+    return this.db.raw
+      .prepare(
+        `SELECT * FROM tracks
+         WHERE cover_group = ? AND available = 1
+         ORDER BY COALESCE(track_no, 9999) ASC, relative_path ASC
+         LIMIT 1`,
+      )
+      .get(groupKey) as TrackRow | undefined;
+  }
+
   getTrackDto(id: number): TrackDto | undefined {
     const row = this.getTrack(id);
     if (!row) {

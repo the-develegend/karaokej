@@ -88,6 +88,8 @@ export interface TrackDto {
   mediaKind?: MediaKind;
   /** ISO-style language code for a movie copy, such as `en` or `de`. */
   language?: string | null;
+  /** Movie plot from movie.nfo; null for audio tracks. */
+  plot?: string | null;
   /** Number of ordered video parts (split CD1/CD2 movies). 1 for songs and single-file movies. */
   partCount?: number;
   lyricStatus: LyricStatus;
@@ -419,6 +421,17 @@ export interface MovieSubtitleStreamDto {
   codec: string | null;
   default: boolean;
   kind: 'text' | 'image';
+}
+
+export type NowPlayingArtworkKind = 'poster' | 'cover' | 'fanart' | 'none';
+
+export interface NowPlayingDto {
+  trackId: number;
+  artworkKind: NowPlayingArtworkKind;
+  artworkUrl: string | null;
+  artworkVersion: string | null;
+  plot: string | null;
+  albumReview: string | null;
 }
 
 export interface MoviePlaybackInfoDto {

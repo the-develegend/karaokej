@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS tracks (
   available INTEGER NOT NULL DEFAULT 1,
   media_kind TEXT NOT NULL DEFAULT 'audio',
   language TEXT,
+  plot TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

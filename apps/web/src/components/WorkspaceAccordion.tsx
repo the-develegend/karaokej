@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { FiChevronDown } from 'react-icons/fi';
 
-export type WorkspacePaneId = 'library' | 'playlists' | 'queue';
+export type WorkspacePaneId = 'library' | 'playlists' | 'queue' | 'nowPlaying';
 
 interface WorkspaceAccordionValue {
   enabled: boolean;
