@@ -27,7 +27,7 @@ import { LibraryService } from '../library/library.service';
 import { readMoodValuesFromFile } from '../library/scan-metadata';
 import { writeMoodsToFile } from '../rating/mood-tags';
 import { SessionService } from '../session/session.service';
-import { replaceTrackMoodCache } from './tag-cache';
+import { managedTagsForTrack, replaceTrackMoodCache } from './tag-cache';
 import { partitionMoodValues } from './mood-values';
 
 interface ManagedRow {
@@ -292,6 +292,9 @@ export class TagsService {
   }
 
   private async readValues(track: TrackRow): Promise<string[]> {
+    if (track.media_kind === 'movie') {
+      return managedTagsForTrack(this.db.raw, track.id);
+    }
     const absolute = this.config.resolveUnderLibrary(track.relative_path);
     if (!absolute) {
       throw new BadRequestException('Track path is outside the music library');
@@ -304,11 +307,24 @@ export class TagsService {
   }
 
   private async writeValues(track: TrackRow, values: string[]): Promise<void> {
+    if (track.media_kind === 'movie') {
+      const partitioned = partitionMoodValues(values);
+      replaceTrackMoodCache(
+        this.db.raw,
+        track.id,
+        partitioned.valid,
+        partitioned.extra,
+      );
+      this.db.raw
+        .prepare(`UPDATE tracks SET updated_at = ? WHERE id = ?`)
+        .run(Date.now(), track.id);
+      return;
+    }
     const absolute = this.config.resolveUnderLibrary(track.relative_path);
     if (!absolute) {
       throw new BadRequestException('Track path is outside the music library');
     }
-    if (!isAudioFormat(track.format) || track.media_kind === 'movie') {
+    if (!isAudioFormat(track.format)) {
       throw new BadRequestException('Tags can only be written to song files');
     }
     await writeMoodsToFile(absolute, track.format, values);

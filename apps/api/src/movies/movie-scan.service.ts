@@ -18,6 +18,7 @@ import {
   selectMovieParts,
   videoFormatForName,
 } from './movie-files';
+import { resolveMovieLanguage } from './movie-language';
 import { movieTitleFromFolder, parseMovieNfo } from './movie-nfo';
 
 export interface MovieScanProgress {
@@ -232,6 +233,10 @@ export class MovieScanService {
     const title = nfo.title?.trim() || movieTitleFromFolder(folderName);
     const year = nfo.year;
     const genres = nfo.genres;
+    const language = resolveMovieLanguage({
+      nfoLanguage: nfo.language,
+      folderName,
+    });
     const rating = nfo.rating;
     const posterName = pickMoviePosterName(fileNames);
     const coverGroup = createHash('sha1')
@@ -276,8 +281,8 @@ export class MovieScanService {
           `INSERT INTO tracks (
              relative_path, format, size_bytes, mtime_ms, title, artist, album,
              album_artist, track_no, duration_ms, lyric_status, rating, year, genres,
-             metadata_status, cover_group, available, media_kind, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, 'missing', ?, ?, ?, 'ready', ?, 1, 'movie', ?, ?)
+             metadata_status, cover_group, available, media_kind, language, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, 'missing', ?, ?, ?, 'ready', ?, 1, 'movie', ?, ?, ?)
            ON CONFLICT(relative_path) DO UPDATE SET
              format = excluded.format,
              size_bytes = excluded.size_bytes,
@@ -287,6 +292,7 @@ export class MovieScanService {
              rating = excluded.rating,
              year = excluded.year,
              genres = excluded.genres,
+             language = excluded.language,
              metadata_status = 'ready',
              cover_group = excluded.cover_group,
              available = 1,
@@ -304,6 +310,7 @@ export class MovieScanService {
           year,
           JSON.stringify(genres),
           coverGroup,
+          language,
           now,
           now,
         );

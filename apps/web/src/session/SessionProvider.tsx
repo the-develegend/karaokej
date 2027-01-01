@@ -10,6 +10,7 @@ import {
 } from 'react';
 import {
   LyricsDto,
+  MoviePlaybackInfoDto,
   QueueItemDto,
   SessionStateDto,
   TrackDto,
@@ -34,6 +35,7 @@ import {
   type CrossfadeState,
 } from '../player/crossfade';
 import { seekBarDurationLabelMs } from '../player/seekBar';
+import { MovieVideoStage } from '../components/MovieVideoStage';
 
 const CLIENT_KEY = 'karaokej.clientId';
 
@@ -70,6 +72,11 @@ interface SessionContextValue {
   liveAudioDurationMs: number;
   lyrics: LyricsDto | null;
   connected: boolean;
+  moviePlayback: MoviePlaybackInfoDto | null;
+  movieAudioId: string | null;
+  movieSubtitleId: string | null;
+  setMovieAudioId: (id: string) => void;
+  setMovieSubtitleId: (id: string | null) => void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -89,6 +96,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [positionMs, setPositionMs] = useState(0);
   const [liveAudioDurationMs, setLiveAudioDurationMs] = useState(0);
   const [lyrics, setLyrics] = useState<LyricsDto | null>(null);
+  const [moviePlayback, setMoviePlayback] = useState<MoviePlaybackInfoDto | null>(
+    null,
+  );
+  const [movieAudioId, setMovieAudioIdState] = useState<string | null>(null);
+  const [movieSubtitleId, setMovieSubtitleIdState] = useState<string | null>(
+    null,
+  );
+  const movieAudioIdRef = useRef<string | null>(null);
+  const movieSubtitleIdRef = useRef<string | null>(null);
+  const moviePlaybackRef = useRef<MoviePlaybackInfoDto | null>(null);
+  const movieStreamEpochRef = useRef(0);
+  const lastMovieStreamEpochRef = useRef(0);
+  const [movieStreamEpoch, setMovieStreamEpoch] = useState(0);
   const audioARef = useRef<HTMLAudioElement | null>(null);
   const audioBRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -113,6 +133,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const isPlayer = state.playback.playerClientId === clientId;
   const currentTrack = state.playback.currentTrack;
+
+  const setMovieAudioId = useCallback((id: string) => {
+    movieAudioIdRef.current = id;
+    setMovieAudioIdState(id);
+    movieStreamEpochRef.current += 1;
+    setMovieStreamEpoch(movieStreamEpochRef.current);
+  }, []);
+
+  const setMovieSubtitleId = useCallback((id: string | null) => {
+    movieSubtitleIdRef.current = id;
+    setMovieSubtitleIdState(id);
+    movieStreamEpochRef.current += 1;
+    setMovieStreamEpoch(movieStreamEpochRef.current);
+  }, []);
 
   const getPrimary = useCallback((): HTMLMediaElement | null => {
     if (isMovieTrack(stateRef.current.playback.currentTrack)) {
@@ -455,11 +489,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const identityChanged =
         lastTrackId.current !== currentTrack.id ||
         lastMoviePartRef.current !== partIndex;
+      const streamChanged =
+        lastMovieStreamEpochRef.current !== movieStreamEpochRef.current;
       let mode: VideoPlaybackMode = movieModeRef.current;
       if (identityChanged || lastAppliedSrc.current == null) {
         try {
           const info = await api.moviePlayback(currentTrack.id, partIndex);
           mode = info.mode;
+          moviePlaybackRef.current = info;
+          movieAudioIdRef.current = info.defaultAudioId;
+          movieSubtitleIdRef.current = info.defaultSubtitleId;
+          setMoviePlayback(info);
+          setMovieAudioIdState(info.defaultAudioId);
+          setMovieSubtitleIdState(info.defaultSubtitleId);
+        } catch {
+          mode = 'transcode';
+        }
+        if (generation !== applyGenerationRef.current) {
+          return;
+        }
+      } else if (streamChanged) {
+        try {
+          const info = await api.moviePlayback(currentTrack.id, partIndex, {
+            audioId: movieAudioIdRef.current,
+            subtitleId: movieSubtitleIdRef.current,
+          });
+          mode = info.mode;
+          moviePlaybackRef.current = info;
+          setMoviePlayback(info);
         } catch {
           mode = 'transcode';
         }
@@ -467,16 +524,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           return;
         }
       }
+      const previousMode = movieModeRef.current;
       movieModeRef.current = mode;
       const seekChanged = lastSeekSeq.current !== state.playback.seekSeq;
+      const livePositionMs =
+        previousMode === 'transcode'
+          ? movieStartMsRef.current + video.currentTime * 1000
+          : video.currentTime * 1000;
       const startMs =
         mode === 'transcode' && (identityChanged || seekChanged)
           ? state.playback.positionMs
-          : movieStartMsRef.current;
+          : mode === 'transcode' && streamChanged
+            ? livePositionMs
+            : movieStartMsRef.current;
+      const selectedSubtitle = moviePlaybackRef.current?.subtitleStreams.find(
+        (stream) => stream.id === movieSubtitleIdRef.current,
+      );
       const nextSrc = movieUrl(
         currentTrack,
         partIndex,
         mode === 'transcode' ? startMs : 0,
+        {
+          audioId: movieAudioIdRef.current,
+          subtitleId:
+            selectedSubtitle?.kind === 'image'
+              ? selectedSubtitle.id
+              : null,
+        },
       );
       const shouldReload =
         identityChanged ||
@@ -485,15 +559,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (shouldReload) {
         lastTrackId.current = currentTrack.id;
         lastMoviePartRef.current = partIndex;
+        lastMovieStreamEpochRef.current = movieStreamEpochRef.current;
         lastAppliedSrc.current = nextSrc;
         lastSeekSeq.current = state.playback.seekSeq;
         movieStartMsRef.current = mode === 'transcode' ? startMs : 0;
         applyingRemote.current = true;
         video.src = nextSrc;
         video.load();
+      } else if (streamChanged) {
+        lastMovieStreamEpochRef.current = movieStreamEpochRef.current;
       }
-      if (mode !== 'transcode' && (identityChanged || seekChanged)) {
-        const seekTo = state.playback.positionMs / 1000;
+      if (mode !== 'transcode' && (identityChanged || seekChanged || streamChanged)) {
+        const seekTo =
+          (streamChanged && !identityChanged && !seekChanged
+            ? livePositionMs
+            : state.playback.positionMs) / 1000;
         const applySeek = () => {
           try {
             video.currentTime = seekTo;
@@ -696,6 +776,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     state.playback.seekSeq,
     state.playback.status,
     state.playback.volume,
+    movieStreamEpoch,
     swapPrimaryIncoming,
   ]);
 
@@ -843,50 +924,44 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       liveAudioDurationMs: isPlayer ? liveAudioDurationMs : 0,
       lyrics,
       connected,
+      moviePlayback,
+      movieAudioId,
+      movieSubtitleId,
+      setMovieAudioId,
+      setMovieSubtitleId,
     }),
-    [clientId, state, isPlayer, positionMs, liveAudioDurationMs, lyrics, connected],
+    [
+      clientId,
+      state,
+      isPlayer,
+      positionMs,
+      liveAudioDurationMs,
+      lyrics,
+      connected,
+      moviePlayback,
+      movieAudioId,
+      movieSubtitleId,
+      setMovieAudioId,
+      setMovieSubtitleId,
+    ],
   );
 
   return (
     <SessionContext.Provider value={value}>
       <audio ref={audioARef} preload="metadata" />
       <audio ref={audioBRef} preload="metadata" hidden />
-      <div
-        className="player-video-stage"
+      <MovieVideoStage
         hidden={!isPlayer || !isMovieTrack(state.playback.currentTrack)}
-      >
-        <video
-          ref={videoRef}
-          className="player-video"
-          playsInline
-          preload="metadata"
-          onDoubleClick={(event) => {
-            const node = event.currentTarget;
-            if (document.fullscreenElement) {
-              void document.exitFullscreen();
-              return;
-            }
-            void node.requestFullscreen?.();
-          }}
-        />
-        <button
-          type="button"
-          className="player-video-fullscreen"
-          onClick={() => {
-            const node = videoRef.current;
-            if (!node) {
-              return;
-            }
-            if (document.fullscreenElement) {
-              void document.exitFullscreen();
-              return;
-            }
-            void node.requestFullscreen?.();
-          }}
-        >
-          Fullscreen
-        </button>
-      </div>
+        videoRef={videoRef}
+        track={isMovieTrack(state.playback.currentTrack) ? state.playback.currentTrack : null}
+        partIndex={state.playback.partIndex ?? 0}
+        playback={moviePlayback}
+        audioId={movieAudioId}
+        subtitleId={movieSubtitleId}
+        positionMs={positionMs}
+        onAudioChange={setMovieAudioId}
+        onSubtitleChange={setMovieSubtitleId}
+      />
       {children}
     </SessionContext.Provider>
   );

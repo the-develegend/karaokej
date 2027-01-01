@@ -72,7 +72,7 @@ export function WorkspaceTrackRow({
         >
           <FiX aria-hidden />
         </button>
-        {onManageTags && !isMovieTrack(track) ? (
+        {onManageTags ? (
           <div onPointerDown={(event) => event.stopPropagation()}>
             <IconMenu
               ariaLabel={`Actions for ${track.title}`}

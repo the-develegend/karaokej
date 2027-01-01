@@ -86,6 +86,8 @@ export interface TrackDto {
   format: MediaFormat;
   /** audio = song in a music library; movie = video title from the movies root. */
   mediaKind?: MediaKind;
+  /** ISO-style language code for a movie copy, such as `en` or `de`. */
+  language?: string | null;
   /** Number of ordered video parts (split CD1/CD2 movies). 1 for songs and single-file movies. */
   partCount?: number;
   lyricStatus: LyricStatus;
@@ -398,6 +400,27 @@ export interface PlaybackStateDto {
   partIndex: number;
 }
 
+export interface MovieAudioStreamDto {
+  id: string;
+  index: number;
+  language: string | null;
+  title: string | null;
+  codec: string | null;
+  channels: number | null;
+  default: boolean;
+}
+
+export interface MovieSubtitleStreamDto {
+  id: string;
+  source: 'embedded' | 'sidecar';
+  index: number | null;
+  language: string | null;
+  title: string | null;
+  codec: string | null;
+  default: boolean;
+  kind: 'text' | 'image';
+}
+
 export interface MoviePlaybackInfoDto {
   trackId: number;
   partIndex: number;
@@ -405,6 +428,10 @@ export interface MoviePlaybackInfoDto {
   mode: VideoPlaybackMode;
   mime: string;
   durationMs: number | null;
+  audioStreams: MovieAudioStreamDto[];
+  subtitleStreams: MovieSubtitleStreamDto[];
+  defaultAudioId: string | null;
+  defaultSubtitleId: string | null;
 }
 
 export type JobKind = 'scan' | 'lyrics' | 'download' | 'separation' | 'covers';

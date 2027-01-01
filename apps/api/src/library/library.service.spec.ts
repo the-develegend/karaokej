@@ -362,6 +362,68 @@ describe('LibraryService.search', () => {
     expect(movies.items.map((track) => track.title)).toEqual(['Alien']);
     expect(movies.items[0]!.mediaKind).toBe('movie');
   });
+
+  it('falls back to a folder language tag when a movie has no stored language', () => {
+    insertTrack(db, {
+      relativePath: 'movie/Alien (1979) (de)',
+      title: 'Alien',
+      format: 'mkv',
+      mediaKind: 'movie',
+    });
+
+    const movies = library.search(
+      'Alien',
+      1,
+      50,
+      undefined,
+      false,
+      [],
+      'relevance',
+      'movie',
+    );
+    expect(movies.items[0]!.language).toBe('de');
+  });
+
+  it('filters movies by any selected language', () => {
+    insertTrack(db, {
+      relativePath: 'movie/Alien (1979)',
+      title: 'Alien',
+      format: 'mkv',
+      mediaKind: 'movie',
+    });
+    insertTrack(db, {
+      relativePath: 'movie/Raumschiff (2004) (de)',
+      title: 'Raumschiff',
+      format: 'avi',
+      mediaKind: 'movie',
+    });
+    insertTrack(db, {
+      relativePath: 'movie/13 Assassins (2010) (jp)',
+      title: '13 Assassins',
+      format: 'mkv',
+      mediaKind: 'movie',
+    });
+    db.raw
+      .prepare(`UPDATE tracks SET language = 'en' WHERE relative_path = ?`)
+      .run('movie/Alien (1979)');
+
+    const germanOrJapanese = library.search(
+      '',
+      1,
+      50,
+      undefined,
+      false,
+      [],
+      'title',
+      'movie',
+      ['de', 'ja'],
+    );
+    expect(germanOrJapanese.items.map((track) => track.title)).toEqual([
+      '13 Assassins',
+      'Raumschiff',
+    ]);
+    expect(library.movieLanguages().languages).toEqual(['de', 'en', 'ja']);
+  });
 });
 
 describe('LibraryService scan job recovery', () => {

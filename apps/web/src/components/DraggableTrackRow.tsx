@@ -202,7 +202,13 @@ export function DraggableTrackRow({
           ariaLabel={`Actions for ${track.title}`}
           items={[
             ...(movie
-              ? []
+              ? [
+                  {
+                    id: 'manage-tags',
+                    label: 'Manage tags',
+                    onSelect: () => onManageTags(track),
+                  },
+                ]
               : [
                   {
                     id: 'edit-metadata',

@@ -17,6 +17,11 @@ export class LibraryController {
     return this.library.status();
   }
 
+  @Get('movie-languages')
+  movieLanguages() {
+    return this.library.movieLanguages();
+  }
+
   @Get('artists/random')
   randomArtist(@Query('exclude') exclude?: string) {
     return this.library.getRandomArtist(exclude);

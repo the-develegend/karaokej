@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS tracks (
   mood_extra TEXT,
   available INTEGER NOT NULL DEFAULT 1,
   media_kind TEXT NOT NULL DEFAULT 'audio',
+  language TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

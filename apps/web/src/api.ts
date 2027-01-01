@@ -126,6 +126,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   libraryStatus: () => request<LibraryStatusDto>('/api/library/status'),
+  movieLanguages: () =>
+    request<{ languages: string[] }>('/api/library/movie-languages'),
   libraryRebase: () =>
     request<LibraryRebaseResultDto>('/api/library/rebase', { method: 'POST' }),
   randomArtist: (exclude?: string) => {
@@ -196,6 +198,7 @@ export const api = {
     tagNames: string[] = [],
     sort: LibrarySort = 'relevance',
     mediaKind: 'audio' | 'movie' = 'audio',
+    languages: string[] = [],
   ) => {
     const params = new URLSearchParams({
       q,
@@ -212,6 +215,9 @@ export const api = {
     }
     for (const tag of tagNames) {
       params.append('tags', tag);
+    }
+    for (const language of languages) {
+      params.append('languages', language);
     }
     return request<TrackPageDto>(`/api/tracks?${params}`);
   },
@@ -427,10 +433,58 @@ export const api = {
     request<QueueItemDto[]>('/api/queue/shuffle', { method: 'POST' }),
   play: () => request('/api/playback/play', { method: 'POST' }),
   pause: () => request('/api/playback/pause', { method: 'POST' }),
-  moviePlayback: (trackId: number, part = 0) =>
-    request<MoviePlaybackInfoDto>(
-      `/api/tracks/${trackId}/playback?part=${part}`,
-    ),
+  moviePlayback: (
+    trackId: number,
+    part = 0,
+    selection?: { audioId?: string | null; subtitleId?: string | null },
+  ) => {
+    const params = new URLSearchParams({ part: String(part) });
+    if (selection?.audioId) {
+      params.set('audio', selection.audioId);
+    }
+    if (selection?.subtitleId) {
+      params.set('subtitle', selection.subtitleId);
+    } else if (selection && selection.subtitleId === null) {
+      params.set('subtitle', 'off');
+    }
+    return request<MoviePlaybackInfoDto>(
+      `/api/tracks/${trackId}/playback?${params}`,
+    );
+  },
+  movieSubtitles: async (
+    trackId: number,
+    part: number,
+    subtitleId: string,
+    onChunk?: (raw: string) => void,
+  ): Promise<string> => {
+    const params = new URLSearchParams({
+      part: String(part),
+      subtitle: subtitleId,
+    });
+    const response = await fetch(`/api/tracks/${trackId}/subtitles?${params}`);
+    if (!response.ok) {
+      throw new Error('Could not load subtitles');
+    }
+    if (!response.body || !onChunk) {
+      const raw = await response.text();
+      onChunk?.(raw);
+      return raw;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let raw = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      raw += decoder.decode(value, { stream: true });
+      onChunk(raw);
+    }
+    raw += decoder.decode();
+    onChunk(raw);
+    return raw;
+  },
   seek: (positionMs: number) =>
     request('/api/playback/seek', {
       method: 'POST',

@@ -3,6 +3,7 @@ import {
   formatAccumulatedDuration,
   formatClockDuration,
   formatCompareDuration,
+  formatDuration,
   formatTrackSubtitle,
   karaokeStemBadge,
   lyricDurationMatches,
@@ -87,6 +88,19 @@ describe('formatTrackSubtitle', () => {
       }),
     ).toBe('1979 · Sci-Fi, Horror');
   });
+
+  it('shows the movie language after genres', () => {
+    expect(
+      formatTrackSubtitle({
+        artist: null,
+        album: null,
+        year: 2013,
+        genres: ['Drama', 'History'],
+        mediaKind: 'movie',
+        language: 'en',
+      }),
+    ).toBe('2013 · Drama, History · English');
+  });
 });
 
 describe('karaokeStemBadge', () => {
@@ -120,6 +134,20 @@ describe('karaokeStemBadge', () => {
     expect(karaokeStemBadge('none')).toBeNull();
     expect(karaokeStemBadge('failed')).toBeNull();
     expect(karaokeStemBadge('unsupported')).toBeNull();
+  });
+});
+
+describe('formatDuration', () => {
+  it('formats sub-hour durations as m:ss', () => {
+    expect(formatDuration(90_000)).toBe('1:30');
+  });
+
+  it('formats hour-plus durations as h:mm:ss', () => {
+    expect(formatDuration(7_880_000)).toBe('2:11:20');
+  });
+
+  it('returns placeholder for missing values', () => {
+    expect(formatDuration(null)).toBe('–:––');
   });
 });
 

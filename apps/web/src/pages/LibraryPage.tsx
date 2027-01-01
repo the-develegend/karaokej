@@ -150,11 +150,16 @@ export function LibraryPage() {
   const [minRating, setMinRating] = useState(0);
   const [hideDuplicates, setHideDuplicates] = useState(false);
   const [tagNames, setTagNames] = useState<string[]>([]);
+  const [movieMinRating, setMovieMinRating] = useState(0);
+  const [movieHideDuplicates, setMovieHideDuplicates] = useState(false);
+  const [movieTagNames, setMovieTagNames] = useState<string[]>([]);
+  const [movieLanguages, setMovieLanguages] = useState<string[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filtersDraft, setFiltersDraft] = useState<LibraryFiltersDraft>({
     minRating: 0,
     hideDuplicates: false,
     tags: [],
+    languages: [],
   });
   const [tagTrack, setTagTrack] = useState<TrackDto | null>(null);
   const [importTagNames, setImportTagNames] = useState<string[]>([]);
@@ -305,8 +310,11 @@ export function LibraryPage() {
   const loadMovies = async (
     q: string,
     p: number,
-    rating = minRating,
+    rating = movieMinRating,
     librarySort = sort,
+    dedupe = movieHideDuplicates,
+    tags = movieTagNames,
+    languages = movieLanguages,
   ) => {
     try {
       const result = await api.tracks(
@@ -314,10 +322,11 @@ export function LibraryPage() {
         p,
         limit,
         rating,
-        false,
-        [],
+        dedupe,
+        tags,
         librarySort,
         'movie',
+        languages,
       );
       setMovies(result.items);
       setMovieTotal(result.total);
@@ -368,8 +377,25 @@ export function LibraryPage() {
     if (explorerView !== 'movies') {
       return;
     }
-    void loadMovies(query, moviePage, minRating, sort);
-  }, [query, moviePage, minRating, sort, explorerView]);
+    void loadMovies(
+      query,
+      moviePage,
+      movieMinRating,
+      sort,
+      movieHideDuplicates,
+      movieTagNames,
+      movieLanguages,
+    );
+  }, [
+    query,
+    moviePage,
+    movieMinRating,
+    movieHideDuplicates,
+    movieTagNames,
+    movieLanguages,
+    sort,
+    explorerView,
+  ]);
 
   useEffect(() => {
     if (!scrollToAlbumKey || albums.length === 0) {
@@ -426,7 +452,15 @@ export function LibraryPage() {
     if (prevScanRunning.current && !state.jobs.scan.running) {
       void loadTracks(query, page, minRating, hideDuplicates, tagNames);
       void loadAlbums(query, albumPage, minRating, hideDuplicates, tagNames);
-      void loadMovies(query, moviePage, minRating, sort);
+      void loadMovies(
+        query,
+        moviePage,
+        movieMinRating,
+        sort,
+        movieHideDuplicates,
+        movieTagNames,
+        movieLanguages,
+      );
       if (selectedPlaylistId != null) {
         void loadPlaylistDetail(selectedPlaylistId);
       }
@@ -455,7 +489,22 @@ export function LibraryPage() {
       });
     }
     prevScanRunning.current = state.jobs.scan.running;
-  }, [state.jobs.scan.running, query, page, minRating, hideDuplicates, tagNames, selectedPlaylistId, loadPlaylistDetail]);
+  }, [
+    state.jobs.scan.running,
+    query,
+    page,
+    minRating,
+    hideDuplicates,
+    tagNames,
+    moviePage,
+    movieMinRating,
+    movieHideDuplicates,
+    movieTagNames,
+    movieLanguages,
+    sort,
+    selectedPlaylistId,
+    loadPlaylistDetail,
+  ]);
 
   useEffect(() => {
     if (!state.jobs.scan.running) {
@@ -554,9 +603,16 @@ export function LibraryPage() {
     setHistoryCursor(null);
     setInputValue('');
     setQuery('');
-    setMinRating(0);
-    setHideDuplicates(false);
-    setTagNames([]);
+    if (explorerView === 'movies') {
+      setMovieMinRating(0);
+      setMovieHideDuplicates(false);
+      setMovieTagNames([]);
+      setMovieLanguages([]);
+    } else {
+      setMinRating(0);
+      setHideDuplicates(false);
+      setTagNames([]);
+    }
     setPage(1);
     setAlbumPage(1);
     setMoviePage(1);
@@ -571,14 +627,25 @@ export function LibraryPage() {
     }
   };
 
-  const appliedFilters: LibraryFiltersDraft = { minRating, hideDuplicates, tags: tagNames };
+  const appliedFilters: LibraryFiltersDraft =
+    explorerView === 'movies'
+      ? {
+          minRating: movieMinRating,
+          hideDuplicates: movieHideDuplicates,
+          tags: movieTagNames,
+          languages: movieLanguages,
+        }
+      : { minRating, hideDuplicates, tags: tagNames, languages: [] };
   const filterCount = activeFilterCount(appliedFilters);
   const searchIsClear =
     inputValue === '' &&
     query === '' &&
-    minRating === 0 &&
-    hideDuplicates === false &&
-    tagNames.length === 0;
+    (explorerView === 'movies'
+      ? movieMinRating === 0 &&
+        movieHideDuplicates === false &&
+        movieTagNames.length === 0 &&
+        movieLanguages.length === 0
+      : minRating === 0 && hideDuplicates === false && tagNames.length === 0);
 
   const changeSort = (next: LibrarySort) => {
     setSort(next);
@@ -651,9 +718,16 @@ export function LibraryPage() {
   };
 
   const applyFilters = () => {
-    setMinRating(filtersDraft.minRating);
-    setHideDuplicates(filtersDraft.hideDuplicates);
-    setTagNames(filtersDraft.tags);
+    if (explorerView === 'movies') {
+      setMovieMinRating(filtersDraft.minRating);
+      setMovieHideDuplicates(filtersDraft.hideDuplicates);
+      setMovieTagNames(filtersDraft.tags);
+      setMovieLanguages(filtersDraft.languages);
+    } else {
+      setMinRating(filtersDraft.minRating);
+      setHideDuplicates(filtersDraft.hideDuplicates);
+      setTagNames(filtersDraft.tags);
+    }
     setPage(1);
     setAlbumPage(1);
     setMoviePage(1);
@@ -684,6 +758,9 @@ export function LibraryPage() {
       if (minRating > 0 && (updated.rating ?? 0) < minRating) {
         await loadTracks(query, page, minRating);
         await loadAlbums(query, albumPage, minRating);
+      }
+      if (movieMinRating > 0 && (updated.rating ?? 0) < movieMinRating) {
+        await loadMovies(query, moviePage, movieMinRating);
       }
       setError(null);
     } catch (err) {
@@ -1369,11 +1446,9 @@ export function LibraryPage() {
               )}
             </select>
           </label>
-          {explorerView !== 'movies' ? (
           <button type="button" onClick={openFilters}>
             {filtersButtonLabel(filterCount)}
           </button>
-          ) : null}
           <button type="button" disabled={searchIsClear} onClick={resetSearch}>
             Reset
           </button>
@@ -1453,7 +1528,7 @@ export function LibraryPage() {
           >
             <div className="library-pane-scroll">
               {explorerView === 'movies' ? (
-                movies.length === 0 && !query.trim() ? (
+                movies.length === 0 && !query.trim() && filterCount === 0 ? (
                   <p className="empty">No movies match. Scan the library if it is empty.</p>
                 ) : (
                   <>
@@ -1493,7 +1568,7 @@ export function LibraryPage() {
                         })}
                       </ul>
                     ) : null}
-                    {query.trim() && movies.length === 0 ? (
+                    {(query.trim() || filterCount > 0) && movies.length === 0 ? (
                       <p className="empty">No movies match this search.</p>
                     ) : null}
                   </>
@@ -1877,6 +1952,7 @@ export function LibraryPage() {
           onClose={() => setTagTrack(null)}
           onSaved={(updated) => {
             setTracks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+            setMovies((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
             setPlaylistDetail((prev) =>
               prev
                 ? {
@@ -1887,11 +1963,17 @@ export function LibraryPage() {
                   }
                 : prev,
             );
-            const stillMatches = tagNames.every((name) =>
+            const activeTags =
+              explorerView === 'movies' ? movieTagNames : tagNames;
+            const stillMatches = activeTags.every((name) =>
               updated.tags.some((tag) => tag.toLowerCase() === name.toLowerCase()),
             );
-            if (tagNames.length > 0 && !stillMatches) {
-              void loadTracks(query, page, minRating, hideDuplicates, tagNames);
+            if (activeTags.length > 0 && !stillMatches) {
+              if (explorerView === 'movies') {
+                void loadMovies(query, moviePage);
+              } else {
+                void loadTracks(query, page, minRating, hideDuplicates, tagNames);
+              }
             }
           }}
         />
@@ -1915,6 +1997,7 @@ export function LibraryPage() {
         onDraftChange={setFiltersDraft}
         onApply={applyFilters}
         onCancel={() => setFiltersOpen(false)}
+        variant={explorerView === 'movies' ? 'movies' : 'library'}
       />
 
       <LyricSearchModal

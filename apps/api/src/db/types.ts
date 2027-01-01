@@ -14,12 +14,15 @@ import {
   TrackDto,
   parseEqBands,
 } from '@karaokej/shared';
+import { movieFolderFromCataloguePath } from '../movies/movie-files';
+import { resolveMovieLanguage } from '../movies/movie-language';
 
 export interface TrackRow {
   id: number;
   relative_path: string;
   format: MediaFormat;
   media_kind?: MediaKind | null;
+  language?: string | null;
   size_bytes: number;
   mtime_ms: number;
   title: string;
@@ -93,6 +96,13 @@ export function trackToDto(
     durationMs: row.duration_ms,
     format: row.format,
     mediaKind: row.media_kind === 'movie' ? 'movie' : 'audio',
+    language:
+      row.media_kind === 'movie'
+        ? resolveMovieLanguage({
+            nfoLanguage: row.language,
+            folderName: movieFolderFromCataloguePath(row.relative_path),
+          })
+        : null,
     partCount: Math.max(1, partCount),
     lyricStatus: row.lyric_status,
     lyricSource: row.lyric_source,

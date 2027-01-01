@@ -89,6 +89,9 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
         `ALTER TABLE tracks ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'audio'`,
       );
     }
+    if (!names.has('language')) {
+      this.db.exec(`ALTER TABLE tracks ADD COLUMN language TEXT`);
+    }
     this.db.exec(
       `CREATE INDEX IF NOT EXISTS idx_tracks_media_kind ON tracks(media_kind)`,
     );

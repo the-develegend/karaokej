@@ -5,6 +5,7 @@ export interface MovieNfoMetadata {
   genres: string[];
   runtimeMinutes: number | null;
   rating: number | null;
+  language: string | null;
 }
 
 function firstTag(xml: string, tag: string): string | null {
@@ -55,6 +56,49 @@ function parsePositiveNumber(raw: string | null): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+function usableLanguage(raw: string | null): string | null {
+  if (!raw) {
+    return null;
+  }
+  const value = raw.trim();
+  if (!value) {
+    return null;
+  }
+  const key = value.toLowerCase();
+  if (key === 'und' || key === 'unk' || key === 'unknown' || key === 'undefined') {
+    return null;
+  }
+  return value;
+}
+
+function audioLanguageFromNfo(xml: string): string | null {
+  const details = xml.match(/<streamdetails\b[\s\S]*?<\/streamdetails>/i)?.[0];
+  if (!details) {
+    return null;
+  }
+  const audioBlocks = details.match(/<audio\b[\s\S]*?<\/audio>/gi) ?? [];
+  let fallback: string | null = null;
+  for (const block of audioBlocks) {
+    const language = usableLanguage(firstTag(block, 'language'));
+    if (!language) {
+      continue;
+    }
+    if (/<default>\s*true\s*<\/default>/i.test(block)) {
+      return language;
+    }
+    fallback ??= language;
+  }
+  return fallback;
+}
+
+function movieLanguageFromNfo(xml: string): string | null {
+  const withoutFileinfo = xml.replace(/<fileinfo\b[\s\S]*?<\/fileinfo>/gi, '');
+  return (
+    audioLanguageFromNfo(xml) ??
+    usableLanguage(firstTag(withoutFileinfo, 'language'))
+  );
+}
+
 /** Parse a Kodi-style movie.nfo document. Unknown or empty files yield nulls. */
 export function parseMovieNfo(xml: string): MovieNfoMetadata {
   const title = firstTag(xml, 'title');
@@ -73,6 +117,7 @@ export function parseMovieNfo(xml: string): MovieNfoMetadata {
     genres: allTags(xml, 'genre'),
     runtimeMinutes,
     rating,
+    language: movieLanguageFromNfo(xml),
   };
 }
 

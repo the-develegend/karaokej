@@ -20,7 +20,24 @@ describe('parseMovieNfo', () => {
       genres: ['Drama', 'History'],
       runtimeMinutes: 134,
       rating: 8,
+      language: null,
     });
+  });
+
+  it('reads the default audio stream language', () => {
+    const parsed = parseMovieNfo(`<movie>
+      <title>12 Years a Slave</title>
+      <fileinfo>
+        <streamdetails>
+          <video><language>und</language></video>
+          <audio>
+            <language>eng</language>
+            <default>True</default>
+          </audio>
+        </streamdetails>
+      </fileinfo>
+    </movie>`);
+    expect(parsed.language).toBe('eng');
   });
 
   it('falls back to premiered when year is missing', () => {
@@ -37,6 +54,7 @@ describe('parseMovieNfo', () => {
       genres: [],
       runtimeMinutes: null,
       rating: null,
+      language: null,
     });
   });
 });

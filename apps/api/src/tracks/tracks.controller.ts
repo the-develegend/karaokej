@@ -33,6 +33,22 @@ import {
 import { MetadataSearchService } from '../metadata-search/metadata-search.service';
 import { TagsService } from '../tags/tags.service';
 
+function languageKeysFromQuery(languages?: string | string[]): string[] {
+  const raw =
+    languages == null ? [] : Array.isArray(languages) ? languages : languages.split(',');
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const key = item.trim().toLowerCase();
+    if (!key || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    keys.push(key);
+  }
+  return keys;
+}
+
 function tagKeysFromQuery(tags?: string | string[]): string[] {
   const raw = tags == null ? [] : Array.isArray(tags) ? tags : tags.split(',');
   const keys: string[] = [];
@@ -75,6 +91,7 @@ export class TracksController {
     @Query('orderedIds') orderedIds?: string,
     @Query('sort') sort?: string,
     @Query('mediaKind') mediaKind?: string,
+    @Query('languages') languages?: string | string[],
   ) {
     const parsed =
       minRating == null || minRating === '' ? undefined : Number(minRating);
@@ -102,6 +119,7 @@ export class TracksController {
       tagKeys,
       librarySort,
       mediaKind === 'movie' ? 'movie' : 'audio',
+      languageKeysFromQuery(languages),
     );
   }
 
@@ -131,8 +149,13 @@ export class TracksController {
   playbackInfo(
     @Param('id', ParseIntPipe) id: number,
     @Query('part') part?: string,
+    @Query('audio') audio?: string,
+    @Query('subtitle') subtitle?: string,
   ) {
-    return this.videoStream.playbackInfo(id, Number(part) || 0);
+    return this.videoStream.playbackInfo(id, Number(part) || 0, {
+      audioId: audio,
+      subtitleId: subtitle,
+    });
   }
 
   @Get(':id/media')
@@ -140,6 +163,8 @@ export class TracksController {
     @Param('id', ParseIntPipe) id: number,
     @Query('part') part: string | undefined,
     @Query('startMs') startMs: string | undefined,
+    @Query('audio') audio: string | undefined,
+    @Query('subtitle') subtitle: string | undefined,
     @Req() req: Request,
     @Res() res: Response,
   ) {
@@ -148,6 +173,25 @@ export class TracksController {
       Number(part) || 0,
       Number(startMs) || 0,
       req,
+      res,
+      { audioId: audio, subtitleId: subtitle },
+    );
+  }
+
+  @Get(':id/subtitles')
+  subtitles(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('part') part: string | undefined,
+    @Query('subtitle') subtitle: string | undefined,
+    @Res() res: Response,
+  ) {
+    if (!subtitle) {
+      throw new NotFoundException('Text subtitle not found');
+    }
+    return this.videoStream.streamSubtitles(
+      id,
+      Number(part) || 0,
+      subtitle,
       res,
     );
   }

@@ -431,12 +431,11 @@ a.icon-btn {
 }
 
 .star-rating-view {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.55rem;
-  height: 2.55rem;
+  min-width: 2.55rem;
+  min-height: 2.55rem;
   padding: 0;
   margin: 0;
   border: 0;
@@ -449,10 +448,8 @@ a.icon-btn {
 
 .star-rating-view:hover:not(:disabled) {
   border: 0;
-  color: inherit;
 }
 
-.star-rating-view:hover:not(:disabled) .star-shape,
 .star-rating-view:hover:not(:disabled) .star-rating-view-label {
   transform: scale(1.5);
 }
@@ -463,86 +460,70 @@ a.icon-btn {
   border-radius: 0.4rem;
 }
 
-.star-rating-view .star-shape {
-  width: 2.2rem;
-  height: 2.2rem;
-}
-
-.star-rating-view .star-shape,
 .star-rating-view .star-rating-view-label {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
   transition: transform 0.15s ease;
 }
 
+.star-rating.compact .star-rating-view {
+  min-width: 2rem;
+  min-height: 2rem;
+}
+
+.star-rating.compact .star-rating-view .star-rating-view-label {
+  font-size: 0.8rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .star-rating-view .star-shape,
   .star-rating-view .star-rating-view-label {
     transition: none;
   }
 }
 
-.star-rating-view .star-rating-view-label {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  font-weight: 700;
-  line-height: 1;
-  pointer-events: none;
-  color: var(--star-label, var(--text));
-  text-shadow:
-    0 0 1px var(--star-label-shadow, transparent),
-    0 1px 1px var(--star-label-shadow, transparent);
+.star-rating-view .star-rating-view-label-wide {
+  font-size: 0.72rem;
 }
 
-.star-rating-view .star-rating-view-label-wide {
+.star-rating.compact .star-rating-view .star-rating-view-label-wide {
   font-size: 0.62rem;
 }
 
 .star-rating-tone-muted {
   --star-fill: transparent;
   --star-stroke: var(--muted);
-}
-
-.star-rating-tone-muted .star-rating-view-label {
-  color: var(--muted);
-  text-shadow: none;
+  --rating-view-text: var(--muted);
 }
 
 .star-rating-tone-raspberry {
   --star-fill: var(--rating-raspberry);
   --star-stroke: color-mix(in srgb, var(--rating-raspberry) 70%, black);
+  --rating-view-text: var(--rating-raspberry);
 }
 
 .star-rating-tone-blue {
   --star-fill: var(--rating-blue);
   --star-stroke: color-mix(in srgb, var(--rating-blue) 70%, black);
+  --rating-view-text: var(--rating-blue);
 }
 
 .star-rating-tone-silver {
   --star-fill: var(--rating-silver);
   --star-stroke: color-mix(in srgb, var(--rating-silver) 70%, black);
+  --rating-view-text: var(--rating-silver);
 }
 
 .star-rating-tone-gold {
   --star-fill: var(--rating-gold);
   --star-stroke: color-mix(in srgb, var(--rating-gold) 70%, black);
+  --rating-view-text: var(--rating-gold);
 }
 
-.star-rating-view .star-fill {
-  fill: var(--star-fill);
-}
-
-.star-rating-view .star-stroke {
-  fill: none;
-  stroke: var(--star-stroke);
-  stroke-width: 1.4;
-  stroke-linejoin: round;
-}
-
-.star-rating-view .star-empty {
-  fill: transparent;
+.star-rating-view .star-rating-view-label {
+  color: var(--rating-view-text, var(--text));
 }
 
 .star-rating-control {
@@ -4111,6 +4092,36 @@ button.metadata-use-applied:hover:not(:disabled) {
   display: none;
 }
 
+.player-video-stage:fullscreen {
+  left: 0;
+  bottom: 0;
+  transform: none;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  align-items: stretch;
+  justify-content: center;
+  background: #000;
+  padding: 0;
+}
+
+.player-video-stage.controls-hidden:fullscreen {
+  cursor: none;
+}
+
+.player-video-frame {
+  position: relative;
+  width: min(960px, 92vw);
+}
+
+.player-video-stage:fullscreen .player-video-frame {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .player-video {
   display: block;
   width: min(960px, 92vw);
@@ -4119,8 +4130,114 @@ button.metadata-use-applied:hover:not(:disabled) {
   border-radius: 8px;
 }
 
+.player-video-stage:fullscreen .player-video {
+  width: 100%;
+  max-height: 100vh;
+  border-radius: 0;
+}
+
+.player-video-cues {
+  position: absolute;
+  left: 50%;
+  bottom: 0.75rem;
+  transform: translateX(-50%);
+  max-width: 90%;
+  padding: 0.25rem 0.55rem;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 1.05rem;
+  line-height: 1.35;
+  text-align: center;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+
+.player-video-stage:fullscreen .player-video-cues {
+  bottom: 5.75rem;
+}
+
+.player-video-stage.controls-hidden:fullscreen .player-video-cues {
+  bottom: 1.5rem;
+}
+
+.player-video-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.player-video-stage:fullscreen .player-video-toolbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 1.4rem 1rem 1rem;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.82));
+  transition: opacity 160ms ease;
+}
+
+.player-video-transport {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.player-video-jump {
+  min-width: 2.4rem;
+  font-size: 0.8rem;
+}
+
+.player-video-stage.controls-hidden:fullscreen .player-video-toolbar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.player-video-menu {
+  position: relative;
+}
+
+.player-video-menu-btn,
 .player-video-fullscreen {
   font-size: 0.8rem;
+}
+
+.player-video-menu-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.3rem);
+  z-index: 2;
+  min-width: 12rem;
+  max-height: 16rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-raise);
+}
+
+.player-video-menu-list button {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.player-video-menu-list button[aria-selected='true'] {
+  background: var(--list-item-hover-current);
 }
 
 .karaoke-movie-stage {

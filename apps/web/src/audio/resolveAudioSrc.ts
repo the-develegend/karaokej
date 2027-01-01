@@ -27,6 +27,7 @@ export function movieUrl(
   track: TrackDto,
   partIndex: number,
   startMs = 0,
+  selection?: { audioId?: string | null; subtitleId?: string | null },
 ): string {
   const params = new URLSearchParams({
     part: String(partIndex),
@@ -35,7 +36,28 @@ export function movieUrl(
   if (startMs > 0) {
     params.set('startMs', String(Math.floor(startMs)));
   }
+  if (selection?.audioId) {
+    params.set('audio', selection.audioId);
+  }
+  if (selection?.subtitleId) {
+    params.set('subtitle', selection.subtitleId);
+  } else if (selection && selection.subtitleId === null) {
+    params.set('subtitle', 'off');
+  }
   return `/api/tracks/${track.id}/media?${params}`;
+}
+
+export function movieSubtitleUrl(
+  track: TrackDto,
+  partIndex: number,
+  subtitleId: string,
+): string {
+  const params = new URLSearchParams({
+    part: String(partIndex),
+    subtitle: subtitleId,
+    v: String(track.audioVersion),
+  });
+  return `/api/tracks/${track.id}/subtitles?${params}`;
 }
 
 export function isMovieTrack(track: TrackDto | null | undefined): boolean {

@@ -67,6 +67,12 @@ import {
   parseStoredScanRoots,
   serializeStoredScanRoots,
 } from './library-rebase';
+import { movieFolderFromCataloguePath } from '../movies/movie-files';
+import {
+  folderSuffixesForMovieLanguage,
+  normalizeMovieLanguage,
+  resolveMovieLanguage,
+} from '../movies/movie-language';
 import {
   buildLibraryPathLayout,
   cataloguePathBelongsToRoot,
@@ -113,7 +119,7 @@ const TRACK_SELECT_COLUMNS = `
   id, relative_path, format, size_bytes, mtime_ms, title, artist, album, album_artist,
   track_no, duration_ms, lyric_status, lyric_source, lyric_checked_at, lrclib_id,
   fingerprint, rating, year, genres, metadata_status, cover_group, musicbrainz_artist_id,
-  available, media_kind, created_at, updated_at
+  available, media_kind, language, created_at, updated_at
 `;
 
 const DEDUPE_PARTITION = `
@@ -646,6 +652,7 @@ export class LibraryService implements OnModuleInit {
     tagKeys: string[] = [],
     sort: LibrarySort = 'relevance',
     mediaKind: MediaKind = 'audio',
+    languageKeys: string[] = [],
   ): TrackPageDto {
     const safePage = Math.max(1, page);
     const safeLimit = Math.min(100, Math.max(1, limit));
@@ -656,11 +663,16 @@ export class LibraryService implements OnModuleInit {
     const ratingParams = rating == null ? [] : [rating];
     const availableSql = ` AND available = 1 AND COALESCE(media_kind, 'audio') = '${mediaKind}'`;
     const tagsFor = (idExpr: string) => this.tagFilterSql(idExpr, tagKeys);
+    const languagesFor = (languageExpr: string, pathExpr: string) =>
+      mediaKind === 'movie'
+        ? this.languageFilterSql(languageExpr, pathExpr, languageKeys)
+        : { sql: '', params: [] as string[] };
 
     if (!query) {
       const tags = tagsFor('id');
-      const baseWhere = `1=1${availableSql}${ratingSql}${tags.sql}`;
-      const baseParams = [...ratingParams, ...tags.params];
+      const languages = languagesFor('language', 'relative_path');
+      const baseWhere = `1=1${availableSql}${ratingSql}${tags.sql}${languages.sql}`;
+      const baseParams = [...ratingParams, ...tags.params, ...languages.params];
       const orderBy = trackOrderSql(sort, {
         hasQuery: false,
         fts: false,
@@ -696,13 +708,14 @@ export class LibraryService implements OnModuleInit {
     let rows: TrackRow[] = [];
     try {
       const tags = tagsFor('t.id');
-      const ftsWhere = `tracks_fts MATCH ? AND t.available = 1 AND COALESCE(t.media_kind, 'audio') = '${mediaKind}'${ratingSql}${tags.sql}`;
+      const languages = languagesFor('t.language', 't.relative_path');
+      const ftsWhere = `tracks_fts MATCH ? AND t.available = 1 AND COALESCE(t.media_kind, 'audio') = '${mediaKind}'${ratingSql}${tags.sql}${languages.sql}`;
       const ftsOrder = trackOrderSql(sort, {
         hasQuery: true,
         fts: true,
         qualified: !hideDuplicates,
       });
-      const ftsParams = [match, ...ratingParams, ...tags.params];
+      const ftsParams = [match, ...ratingParams, ...tags.params, ...languages.params];
       if (hideDuplicates) {
         ({ total, rows } = this.searchDeduped(
           `SELECT ${TRACK_SELECT_COLUMNS.replace(/\b(\w+)/g, 't.$1')}, rank
@@ -733,13 +746,14 @@ export class LibraryService implements OnModuleInit {
       this.logger.warn(`FTS query failed, falling back to LIKE: ${err}`);
       const like = `%${query.replaceAll('%', '\\%')}%`;
       const tags = tagsFor('id');
-      const likeWhere = `(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\') AND available = 1 AND COALESCE(media_kind, 'audio') = '${mediaKind}'${ratingSql}${tags.sql}`;
+      const languages = languagesFor('language', 'relative_path');
+      const likeWhere = `(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\') AND available = 1 AND COALESCE(media_kind, 'audio') = '${mediaKind}'${ratingSql}${tags.sql}${languages.sql}`;
       const likeOrder = trackOrderSql(sort, {
         hasQuery: true,
         fts: false,
         qualified: false,
       });
-      const likeParams = [like, like, like, ...ratingParams, ...tags.params];
+      const likeParams = [like, like, like, ...ratingParams, ...tags.params, ...languages.params];
       if (hideDuplicates) {
         ({ total, rows } = this.searchDeduped(
           `SELECT ${TRACK_SELECT_COLUMNS} FROM tracks WHERE ${likeWhere}`,
@@ -984,6 +998,64 @@ export class LibraryService implements OnModuleInit {
         HAVING COUNT(DISTINCT name_key) = ${tagKeys.length}
       )`,
       params: tagKeys,
+    };
+  }
+
+  movieLanguages(): { languages: string[] } {
+    const rows = this.db.raw
+      .prepare(
+        `SELECT relative_path, language
+         FROM tracks
+         WHERE available = 1 AND media_kind = 'movie'`,
+      )
+      .all() as Array<{ relative_path: string; language: string | null }>;
+    const languages = new Set<string>();
+    for (const row of rows) {
+      const language = resolveMovieLanguage({
+        nfoLanguage: row.language,
+        folderName: movieFolderFromCataloguePath(row.relative_path),
+      });
+      if (language) {
+        languages.add(language);
+      }
+    }
+    return { languages: [...languages].sort() };
+  }
+
+  private languageFilterSql(
+    languageExpr: string,
+    pathExpr: string,
+    languageKeys: string[],
+  ): { sql: string; params: string[] } {
+    const codes = [
+      ...new Set(
+        languageKeys
+          .map((key) => normalizeMovieLanguage(key))
+          .filter((key): key is string => key != null),
+      ),
+    ];
+    if (codes.length === 0) {
+      return { sql: '', params: [] };
+    }
+    const storedCodes = [
+      ...new Set(codes.flatMap((code) => folderSuffixesForMovieLanguage(code))),
+    ];
+    const storedPlaceholders = storedCodes.map(() => '?').join(', ');
+    const folderClauses: string[] = [];
+    const folderParams: string[] = [];
+    for (const suffix of storedCodes) {
+      folderClauses.push(`${pathExpr} LIKE ? ESCAPE '\\'`);
+      folderParams.push(`% (${suffix.replaceAll('%', '\\%').replaceAll('_', '\\_')})`);
+    }
+    return {
+      sql: ` AND (
+        LOWER(${languageExpr}) IN (${storedPlaceholders})
+        OR (
+          (${languageExpr} IS NULL OR TRIM(${languageExpr}) = '')
+          AND (${folderClauses.join(' OR ')})
+        )
+      )`,
+      params: [...storedCodes, ...folderParams],
     };
   }
 

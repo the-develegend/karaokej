@@ -83,6 +83,9 @@ export class TestDbService {
         `ALTER TABLE tracks ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'audio'`,
       );
     }
+    if (!names.has('language')) {
+      this.raw.exec(`ALTER TABLE tracks ADD COLUMN language TEXT`);
+    }
     this.raw.exec(
       `CREATE INDEX IF NOT EXISTS idx_tracks_media_kind ON tracks(media_kind)`,
     );

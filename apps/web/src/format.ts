@@ -1,14 +1,4 @@
-export function formatDuration(ms: number | null | undefined): string {
-  if (!ms || ms < 0) {
-    return '–:––';
-  }
-  const total = Math.floor(ms / 1000);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-/** Clock duration for accumulated totals; includes hours when needed. */
+/** Clock duration; includes hours when needed. */
 export function formatClockDuration(ms: number | null | undefined): string {
   if (!ms || ms < 0) {
     return '–:––';
@@ -21,6 +11,10 @@ export function formatClockDuration(ms: number | null | undefined): string {
     return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   }
   return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+export function formatDuration(ms: number | null | undefined): string {
+  return formatClockDuration(ms);
 }
 
 export function formatAccumulatedDuration({
@@ -76,9 +70,36 @@ export type TrackSubtitleSegment =
   | { kind: 'album'; text: string; searchable: true }
   | { kind: 'year'; text: string }
   | { kind: 'genres'; text: string }
+  | { kind: 'language'; text: string }
   | { kind: 'separator'; text: string };
 
 const SUBTITLE_SEPARATOR = ' · ';
+
+const LANGUAGE_DISPLAY_NAMES =
+  typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function'
+    ? new Intl.DisplayNames(['en'], { type: 'language' })
+    : null;
+
+export function formatMovieLanguage(
+  code: string | null | undefined,
+): string | null {
+  if (!code) {
+    return null;
+  }
+  const trimmed = code.trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    const name = LANGUAGE_DISPLAY_NAMES?.of(trimmed);
+    if (name && name.toLowerCase() !== trimmed.toLowerCase()) {
+      return name;
+    }
+  } catch {
+    // Unknown codes fall through to the raw value.
+  }
+  return trimmed.toUpperCase();
+}
 
 function appendSeparator(segments: TrackSubtitleSegment[]): void {
   if (segments.length > 0) {
@@ -92,6 +113,7 @@ export function trackSubtitleSegments(track: {
   year: number | null;
   genres: string[];
   mediaKind?: string;
+  language?: string | null;
 }): TrackSubtitleSegment[] {
   const segments: TrackSubtitleSegment[] = [];
 
@@ -108,6 +130,11 @@ export function trackSubtitleSegments(track: {
         genreText += ` +${remaining}`;
       }
       segments.push({ kind: 'genres', text: genreText });
+    }
+    const language = formatMovieLanguage(track.language);
+    if (language) {
+      appendSeparator(segments);
+      segments.push({ kind: 'language', text: language });
     }
     return segments;
   }
@@ -149,6 +176,7 @@ export function formatTrackSubtitle(track: {
   year: number | null;
   genres: string[];
   mediaKind?: string;
+  language?: string | null;
 }): string {
   return trackSubtitleSegments(track)
     .map((segment) => segment.text)
