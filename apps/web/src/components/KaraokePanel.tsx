@@ -3,34 +3,17 @@ import { FiChevronDown } from 'react-icons/fi';
 import { KaraokeMode } from '@karaokej/shared';
 import { KaraokeModeControl } from './KaraokeModeControl';
 import { ProcessingText } from './ProcessingText';
+import { Toast } from './Toast';
 import { useKaraoke } from '../session/useKaraoke';
 import { useLibraryStatus } from '../session/useLibraryStatus';
 import { api } from '../api';
 import { useSession } from '../session/SessionProvider';
 
-const PANEL_OPEN_KEY = 'karaokej.karaokePanelOpen';
-
 const MODE_SUMMARY: Record<KaraokeMode, string> = {
   off: 'Off',
   'vocal-reduction': 'Vocal Reduction',
-  ai: 'AI Vocal Removal',
+  ai: 'Remove vocals',
 };
-
-function readPanelOpen(): boolean {
-  try {
-    return localStorage.getItem(PANEL_OPEN_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function writePanelOpen(open: boolean) {
-  try {
-    localStorage.setItem(PANEL_OPEN_KEY, open ? '1' : '0');
-  } catch {
-    /* quota / private mode */
-  }
-}
 
 export function KaraokePanel() {
   const { state } = useSession();
@@ -53,7 +36,8 @@ export function KaraokePanel() {
   const [preparing, setPreparing] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [panelOpen, setPanelOpen] = useState(readPanelOpen);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
 
   const disabled = !track;
   const centerPercent = Math.round(karaoke.live.centerAmount * 100);
@@ -100,9 +84,7 @@ export function KaraokePanel() {
         className="karaoke-panel-details"
         open={panelOpen}
         onToggle={(event) => {
-          const open = event.currentTarget.open;
-          setPanelOpen(open);
-          writePanelOpen(open);
+          setPanelOpen(event.currentTarget.open);
         }}
       >
         <summary className="karaoke-panel-summary">
@@ -125,7 +107,19 @@ export function KaraokePanel() {
             mode={karaoke.mode}
             disabled={disabled}
             demucsAvailable={demucsAvailable}
-            onChange={setMode}
+            onChange={(mode) => {
+              setMode(mode);
+              if (mode !== 'ai') {
+                return;
+              }
+              if (stem?.status === 'ready') {
+                setToast('Playing without vocals.');
+                return;
+              }
+              setToast(
+                'Queued to remove vocals. The instrumental will play when it is ready.',
+              );
+            }}
           />
 
           {karaoke.mode === 'ai' && track && (
@@ -363,6 +357,7 @@ export function KaraokePanel() {
           )}
         </div>
       </details>
+      {toast ? <Toast message={toast} onDismiss={() => setToast(null)} /> : null}
     </section>
   );
 }

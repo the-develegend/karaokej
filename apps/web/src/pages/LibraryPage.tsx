@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  FiArrowLeft,
   FiChevronLeft,
   FiChevronRight,
   FiChevronsLeft,
@@ -18,9 +19,12 @@ import {
 } from 'react-icons/fi';
 import { LuDices, LuHistory } from 'react-icons/lu';
 import {
+  AlbumDto,
+  AlbumSort,
   InvalidLibraryPathDto,
   LibrarySort,
   LibraryStatusDto,
+  parseAlbumSort,
   parseLibrarySort,
   PlaylistDetailDto,
   PlaylistQueueMode,
@@ -29,7 +33,9 @@ import {
   TrackDto,
 } from '@karaokej/shared';
 import { api, ApiError } from '../api';
+import { AlbumExplorerSection } from '../components/AlbumExplorerSection';
 import { DraggableTrackRow } from '../components/DraggableTrackRow';
+import { explorerAlbumKey } from '../explorer/explorerAlbumKey';
 import {
   activeFilterCount,
   filtersButtonLabel,
@@ -57,12 +63,22 @@ import {
   paneAccordionClass,
   useWorkspaceAccordion,
 } from '../components/WorkspaceAccordion';
-import { addSearchHistoryTerm, clearSearchHistory, readSearchHistory } from '../searchHistory';
+import {
+  addSearchHistoryTerm,
+  clearSearchHistory,
+  previousSearchTerm,
+  readSearchHistory,
+} from '../searchHistory';
 import { MODAL_IDS } from '../modals/dismissedModals';
 import { useConfirmModal } from '../modals/useConfirmModal';
 import { useSession } from '../session/SessionProvider';
 
 const LIBRARY_SORT_KEY = 'karaokej.librarySort';
+const EXPLORER_VIEW_KEY = 'karaokej.explorerView';
+const ALBUM_SORT_KEY = 'karaokej.albumSort';
+const ALBUM_PAGE_KEY = 'karaokej.albumPage';
+
+type ExplorerView = 'tracks' | 'albums';
 
 function readStoredSort(): LibrarySort {
   try {
@@ -72,19 +88,55 @@ function readStoredSort(): LibrarySort {
   }
 }
 
+function readStoredExplorerView(): ExplorerView {
+  try {
+    const value = sessionStorage.getItem(EXPLORER_VIEW_KEY);
+    return value === 'albums' ? 'albums' : 'tracks';
+  } catch {
+    return 'tracks';
+  }
+}
+
+function readStoredAlbumSort(): AlbumSort {
+  try {
+    return parseAlbumSort(sessionStorage.getItem(ALBUM_SORT_KEY));
+  } catch {
+    return 'album';
+  }
+}
+
+function readStoredAlbumPage(): number {
+  try {
+    const value = Number(sessionStorage.getItem(ALBUM_PAGE_KEY));
+    return Number.isFinite(value) && value >= 1 ? value : 1;
+  } catch {
+    return 1;
+  }
+}
+
 export function LibraryPage() {
   const { state, isPlayer, clientId } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const confirmModal = useConfirmModal();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<LibrarySort>(readStoredSort);
+  const [explorerView, setExplorerView] = useState<ExplorerView>(readStoredExplorerView);
+  const [albumSort, setAlbumSort] = useState<AlbumSort>(readStoredAlbumSort);
+  const [albumPage, setAlbumPage] = useState(readStoredAlbumPage);
+  const [albums, setAlbums] = useState<AlbumDto[]>([]);
+  const [albumTotal, setAlbumTotal] = useState(0);
+  const [scrollToAlbumKey, setScrollToAlbumKey] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState('');
   const [searchHistory, setSearchHistory] = useState(() => readSearchHistory());
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyCursor, setHistoryCursor] = useState<number | null>(null);
   const skipHistoryRecordRef = useRef(false);
   const [page, setPage] = useState(1);
   const [fetchingIds, setFetchingIds] = useState<Set<number>>(new Set());
   const [tracks, setTracks] = useState<TrackDto[]>([]);
+  const [tracksReadyForQuery, setTracksReadyForQuery] = useState<string | null>(
+    null,
+  );
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState<LibraryStatusDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -124,6 +176,12 @@ export function LibraryPage() {
     InvalidLibraryPathDto[] | null
   >(null);
   const limit = 15;
+  const albumPageTracks = useMemo(
+    () => albums.flatMap((album) => album.tracks),
+    [albums],
+  );
+  const explorerTracksForDnd =
+    explorerView === 'albums' ? albumPageTracks : tracks;
   const [selectedTracks, setSelectedTracks] = useState<
     Array<{ track: TrackDto; rank: number }>
   >([]);
@@ -159,10 +217,22 @@ export function LibraryPage() {
     if (selectedTracks.length === 0) {
       return;
     }
+    if (explorerView === 'albums') {
+      const ids = albumPageTracks.map((track) => track.id);
+      setSelectedTracks((prev) => {
+        const byId = new Map(prev.map((entry) => [entry.track.id, entry]));
+        return ids
+          .filter((id) => byId.has(id))
+          .map((id, index) => {
+            const entry = byId.get(id)!;
+            return { track: entry.track, rank: index };
+          });
+      });
+      return;
+    }
     void api
       .orderedTrackIds(query, minRating, hideDuplicates, tagNames, sort)
       .then(({ ids }) => {
-        const idSet = new Set(ids);
         setSelectedTracks((prev) => {
           const byId = new Map(prev.map((entry) => [entry.track.id, entry]));
           return ids
@@ -174,7 +244,7 @@ export function LibraryPage() {
         });
       })
       .catch(() => {});
-  }, [query, minRating, hideDuplicates, tagNames, sort]);
+  }, [query, minRating, hideDuplicates, tagNames, sort, explorerView, albumPageTracks]);
 
   useEffect(() => {
     if (searchParams.get('scan') !== '1') {
@@ -198,6 +268,25 @@ export function LibraryPage() {
       const result = await api.tracks(q, p, limit, rating, dedupe, tags, librarySort);
       setTracks(result.items);
       setTotal(result.total);
+      setTracksReadyForQuery(q);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const loadAlbums = async (
+    q: string,
+    p: number,
+    rating = minRating,
+    dedupe = hideDuplicates,
+    tags = tagNames,
+    nextAlbumSort = albumSort,
+  ) => {
+    try {
+      const result = await api.albums(q, p, limit, rating, dedupe, tags, nextAlbumSort);
+      setAlbums(result.items);
+      setAlbumTotal(result.total);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -215,6 +304,22 @@ export function LibraryPage() {
   useEffect(() => {
     void loadTracks(query, page, minRating, hideDuplicates, tagNames, sort);
   }, [query, page, minRating, hideDuplicates, tagNames, sort]);
+
+  useEffect(() => {
+    if (explorerView !== 'albums') {
+      return;
+    }
+    void loadAlbums(query, albumPage, minRating, hideDuplicates, tagNames, albumSort);
+  }, [query, albumPage, minRating, hideDuplicates, tagNames, albumSort, explorerView]);
+
+  useEffect(() => {
+    if (!scrollToAlbumKey || albums.length === 0) {
+      return;
+    }
+    const selector = `[data-album-key="${CSS.escape(scrollToAlbumKey)}"]`;
+    document.querySelector(selector)?.scrollIntoView({ block: 'start' });
+    setScrollToAlbumKey(null);
+  }, [albums, scrollToAlbumKey]);
 
   const loadPlaylists = useCallback(async () => {
     try {
@@ -261,6 +366,7 @@ export function LibraryPage() {
   useEffect(() => {
     if (prevScanRunning.current && !state.jobs.scan.running) {
       void loadTracks(query, page, minRating, hideDuplicates, tagNames);
+      void loadAlbums(query, albumPage, minRating, hideDuplicates, tagNames);
       if (selectedPlaylistId != null) {
         void loadPlaylistDetail(selectedPlaylistId);
       }
@@ -336,16 +442,36 @@ export function LibraryPage() {
     if (term !== inputValue) {
       skipHistoryRecordRef.current = true;
     }
+    setHistoryCursor(null);
     setInputValue(term);
     setQuery(term);
     setPage(1);
+    setAlbumPage(1);
     rememberSearch(term);
+  };
+
+  const previousHistorySearch = previousSearchTerm(
+    searchHistory,
+    inputValue,
+    historyCursor,
+  );
+
+  const applyPreviousSearch = () => {
+    if (!previousHistorySearch) {
+      return;
+    }
+    skipHistoryRecordRef.current = true;
+    setHistoryCursor(previousHistorySearch.cursor);
+    setInputValue(previousHistorySearch.term);
+    setQuery(previousHistorySearch.term);
+    setPage(1);
   };
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
       setQuery(inputValue);
       setPage(1);
+      setAlbumPage(1);
       if (skipHistoryRecordRef.current) {
         skipHistoryRecordRef.current = false;
         return;
@@ -362,12 +488,14 @@ export function LibraryPage() {
 
   const resetSearch = () => {
     skipHistoryRecordRef.current = true;
+    setHistoryCursor(null);
     setInputValue('');
     setQuery('');
     setMinRating(0);
     setHideDuplicates(false);
     setTagNames([]);
     setPage(1);
+    setAlbumPage(1);
   };
 
   const pickRandomArtist = async () => {
@@ -398,6 +526,60 @@ export function LibraryPage() {
     }
   };
 
+  const changeAlbumSort = (next: AlbumSort) => {
+    setAlbumSort(next);
+    setAlbumPage(1);
+    try {
+      sessionStorage.setItem(ALBUM_SORT_KEY, next);
+    } catch {
+      /* private mode */
+    }
+  };
+
+  const changeExplorerView = (next: ExplorerView) => {
+    setExplorerView(next);
+    try {
+      sessionStorage.setItem(EXPLORER_VIEW_KEY, next);
+    } catch {
+      /* private mode */
+    }
+  };
+
+  const persistAlbumPage = (next: number) => {
+    setAlbumPage(next);
+    try {
+      sessionStorage.setItem(ALBUM_PAGE_KEY, String(next));
+    } catch {
+      /* private mode */
+    }
+  };
+
+  const openAlbumFromTrack = (track: TrackDto) => {
+    const key = explorerAlbumKey(track);
+    if (!key) {
+      return;
+    }
+    changeExplorerView('albums');
+    void (async () => {
+      try {
+        const located = await api.locateAlbum(
+          key,
+          query,
+          limit,
+          minRating,
+          hideDuplicates,
+          tagNames,
+          albumSort,
+        );
+        persistAlbumPage(located.page);
+        setScrollToAlbumKey(key);
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+  };
+
   const openFilters = () => {
     setFiltersDraft(appliedFilters);
     setFiltersOpen(true);
@@ -408,17 +590,31 @@ export function LibraryPage() {
     setHideDuplicates(filtersDraft.hideDuplicates);
     setTagNames(filtersDraft.tags);
     setPage(1);
+    setAlbumPage(1);
     setFiltersOpen(false);
+  };
+
+  const patchExplorerTrack = (updated: TrackDto) => {
+    setTracks((prev) =>
+      prev.map((track) => (track.id === updated.id ? updated : track)),
+    );
+    setAlbums((prev) =>
+      prev.map((album) => ({
+        ...album,
+        tracks: album.tracks.map((track) =>
+          track.id === updated.id ? updated : track,
+        ),
+      })),
+    );
   };
 
   const setTrackRating = async (trackId: number, rating: number) => {
     try {
       const updated = await api.setTrackRating(trackId, rating);
-      setTracks((prev) =>
-        prev.map((track) => (track.id === trackId ? { ...track, rating: updated.rating } : track)),
-      );
+      patchExplorerTrack(updated);
       if (minRating > 0 && (updated.rating ?? 0) < minRating) {
         await loadTracks(query, page, minRating);
+        await loadAlbums(query, albumPage, minRating);
       }
       setError(null);
     } catch (err) {
@@ -751,15 +947,57 @@ export function LibraryPage() {
     setRevealQueueItemId(firstNew?.id ?? null);
   };
 
-  const handlePlayExplorerPage = () => {
-    if (tracks.length === 0) {
+  const playTracksList = (list: TrackDto[]) => {
+    if (list.length === 0) {
       return;
     }
     if (state.playback.status === 'playing') {
-      setPlayModalPageTracks(tracks);
+      setPlayModalPageTracks(list);
       return;
     }
-    const trackIds = tracks.map((track) => track.id);
+    const trackIds = list.map((track) => track.id);
+    void (async () => {
+      try {
+        const added = await api.playTracksNow(trackIds);
+        setRevealQueueItemId(added?.id ?? null);
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+  };
+
+  const handlePlayAlbum = (album: AlbumDto) => {
+    playTracksList(album.tracks);
+  };
+
+  const handleQueueAlbum = (album: AlbumDto) => {
+    const trackIds = album.tracks.map((track) => track.id);
+    if (trackIds.length === 0) {
+      return;
+    }
+    const beforeIds = new Set(state.queue.map((item) => item.id));
+    void (async () => {
+      try {
+        const queue = await api.addTracksToQueue(trackIds, 'end');
+        revealFirstAdded(beforeIds, queue);
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+  };
+
+  const handlePlayExplorerPage = () => {
+    const pageTracks = explorerView === 'albums' ? albumPageTracks : tracks;
+    if (pageTracks.length === 0) {
+      return;
+    }
+    if (state.playback.status === 'playing') {
+      setPlayModalPageTracks(pageTracks);
+      return;
+    }
+    const trackIds = pageTracks.map((track) => track.id);
     void (async () => {
       try {
         const added = await api.playTracksNow(trackIds);
@@ -833,7 +1071,9 @@ export function LibraryPage() {
   );
   const hasQueueBeforeCurrent = currentQueueIndex > 0;
 
-  const pages = Math.max(1, Math.ceil(total / limit));
+  const explorerListTotal = explorerView === 'albums' ? albumTotal : total;
+  const explorerListPage = explorerView === 'albums' ? albumPage : page;
+  const pages = Math.max(1, Math.ceil(explorerListTotal / limit));
   const modalCopy =
     confirmModal.dismissId === MODAL_IDS.scanHelp
       ? {
@@ -949,11 +1189,25 @@ export function LibraryPage() {
     <div className="app-shell">
       <section className="toolbar">
         <form className="search" onSubmit={onSearch}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={applyPreviousSearch}
+            disabled={!previousHistorySearch}
+            title="Previous search"
+            aria-label="Previous search"
+          >
+            <FiArrowLeft aria-hidden />
+          </button>
           <input
             name="q"
             placeholder="Search title, artist, album"
             value={inputValue}
-            onChange={(event) => setInputValue(event.target.value)}
+            onChange={(event) => {
+              skipHistoryRecordRef.current = false;
+              setHistoryCursor(null);
+              setInputValue(event.target.value);
+            }}
             autoComplete="off"
           />
           <button
@@ -978,13 +1232,29 @@ export function LibraryPage() {
             Sort
             <select
               aria-label="Sort"
-              value={sort}
-              onChange={(event) => changeSort(parseLibrarySort(event.target.value))}
+              value={explorerView === 'albums' ? albumSort : sort}
+              onChange={(event) => {
+                if (explorerView === 'albums') {
+                  changeAlbumSort(parseAlbumSort(event.target.value));
+                } else {
+                  changeSort(parseLibrarySort(event.target.value));
+                }
+              }}
             >
-              <option value="relevance">Relevance</option>
-              <option value="album">Album</option>
-              <option value="artist">Artist</option>
-              <option value="title">Title</option>
+              {explorerView === 'albums' ? (
+                <>
+                  <option value="album">Album</option>
+                  <option value="artist">Artist</option>
+                  <option value="year">Year</option>
+                </>
+              ) : (
+                <>
+                  <option value="relevance">Relevance</option>
+                  <option value="album">Album</option>
+                  <option value="artist">Artist</option>
+                  <option value="title">Title</option>
+                </>
+              )}
             </select>
           </label>
           <button type="button" onClick={openFilters}>
@@ -1022,7 +1292,7 @@ export function LibraryPage() {
       {error && <p className="error-banner">{error}</p>}
 
       <WorkspaceDnd
-        tracks={tracks}
+        tracks={explorerTracksForDnd}
         queue={state.queue}
         currentQueueItemId={state.playback.currentQueueItemId}
         playlistSummaries={playlistSummaries}
@@ -1049,64 +1319,113 @@ export function LibraryPage() {
         onRevealQueueItem={clearRevealQueueItem}
         library={({ activeTrackDragIds }) => (
           <LibraryExplorerPane
-            trackCount={tracks.length}
+            explorerView={explorerView}
+            onExplorerViewChange={changeExplorerView}
+            playPageCount={
+              explorerView === 'albums' ? albumPageTracks.length : tracks.length
+            }
+            playPageLabel={explorerView === 'albums' ? 'album page' : 'page'}
             onPlayPage={handlePlayExplorerPage}
           >
             <div className="library-pane-scroll">
-              {tracks.length === 0 && !query.trim() ? (
-                <p className="empty">No songs match. Scan the library if it is empty.</p>
+              {explorerView === 'tracks' ? (
+                tracks.length === 0 && !query.trim() ? (
+                  <p className="empty">No songs match. Scan the library if it is empty.</p>
+                ) : (
+                  <>
+                    {tracks.length > 0 ? (
+                      <ul className="track-list">
+                        {tracks.map((track, index) => {
+                          const rank = (page - 1) * limit + index;
+                          const selected = selectedTrackIds.has(track.id);
+                          const batchTrackIds = selected
+                            ? orderedSelectedTrackIds
+                            : [track.id];
+                          const batchDragging =
+                            activeTrackDragIds != null &&
+                            activeTrackDragIds.length > 1 &&
+                            selected &&
+                            activeTrackDragIds.includes(track.id);
+                          return (
+                            <DraggableTrackRow
+                              key={track.id}
+                              track={track}
+                              selected={selected}
+                              batchDragging={batchDragging}
+                              batchTrackIds={batchTrackIds}
+                              fetching={fetchingIds.has(track.id)}
+                              onFetchLyrics={(trackId) => void fetchTrackLyrics(trackId)}
+                              onRate={setTrackRating}
+                              onApplySearchTerm={applySearch}
+                              onOpenAlbum={openAlbumFromTrack}
+                              onPlay={handlePlayTrack}
+                              onEditMetadata={setMetadataTrack}
+                              onRemoveAiStem={handleRemoveAiStem}
+                              onDeleteFile={handleDeleteFile}
+                              onShowCover={setCoverTrack}
+                              onManageTags={setTagTrack}
+                              onToggleSelect={() => toggleTrackSelection(track, rank)}
+                              showTrackNo={sort === 'album'}
+                            />
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                    {query.trim() && tracksReadyForQuery === query ? (
+                      <SearchMissFallback
+                        query={query.trim()}
+                        hasLibraryMatches={tracks.length > 0}
+                        ytdlpAvailable={status?.ytdlpAvailable ?? false}
+                        ytsaverAvailable={status?.ytsaverAvailable ?? false}
+                        downloadRunning={state.jobs.download.running}
+                        downloadMessage={state.jobs.download.message}
+                        onTrackDownloaded={(track) => {
+                          void loadTracks(query, page, minRating, hideDuplicates);
+                          handlePlayTrack(track);
+                        }}
+                      />
+                    ) : null}
+                  </>
+                )
+              ) : albumTotal === 0 && !query.trim() ? (
+                <p className="empty">No albums match. Scan the library if it is empty.</p>
               ) : (
                 <>
-                  {tracks.length > 0 ? (
-                    <ul className="track-list">
-                      {tracks.map((track, index) => {
-                        const rank = (page - 1) * limit + index;
-                        const selected = selectedTrackIds.has(track.id);
-                        const batchTrackIds = selected
-                          ? orderedSelectedTrackIds
-                          : [track.id];
-                        const batchDragging =
-                          activeTrackDragIds != null &&
-                          activeTrackDragIds.length > 1 &&
-                          selected &&
-                          activeTrackDragIds.includes(track.id);
+                  {albums.length > 0 ? (
+                    <div className="album-explorer-list">
+                      {albums.map((album, albumIndex) => {
+                        const rankOffset = albums
+                          .slice(0, albumIndex)
+                          .reduce((sum, entry) => sum + entry.tracks.length, 0);
                         return (
-                          <DraggableTrackRow
-                            key={track.id}
-                            track={track}
-                            selected={selected}
-                            batchDragging={batchDragging}
-                            batchTrackIds={batchTrackIds}
-                            fetching={fetchingIds.has(track.id)}
+                          <AlbumExplorerSection
+                            key={album.key}
+                            album={album}
+                            rankOffset={rankOffset}
+                            selectedTrackIds={selectedTrackIds}
+                            orderedSelectedTrackIds={orderedSelectedTrackIds}
+                            activeTrackDragIds={activeTrackDragIds}
+                            fetchingIds={fetchingIds}
+                            onPlayAlbum={handlePlayAlbum}
+                            onQueueAlbum={handleQueueAlbum}
                             onFetchLyrics={(trackId) => void fetchTrackLyrics(trackId)}
                             onRate={setTrackRating}
                             onApplySearchTerm={applySearch}
+                            onOpenAlbum={openAlbumFromTrack}
                             onPlay={handlePlayTrack}
                             onEditMetadata={setMetadataTrack}
                             onRemoveAiStem={handleRemoveAiStem}
                             onDeleteFile={handleDeleteFile}
                             onShowCover={setCoverTrack}
                             onManageTags={setTagTrack}
-                            onToggleSelect={() => toggleTrackSelection(track, rank)}
-                            showTrackNo={sort === 'album'}
+                            onToggleSelect={toggleTrackSelection}
                           />
                         );
                       })}
-                    </ul>
+                    </div>
                   ) : null}
-                  {query.trim() ? (
-                    <SearchMissFallback
-                      query={query.trim()}
-                      hasLibraryMatches={tracks.length > 0}
-                      ytdlpAvailable={status?.ytdlpAvailable ?? false}
-                      ytsaverAvailable={status?.ytsaverAvailable ?? false}
-                      downloadRunning={state.jobs.download.running}
-                      downloadMessage={state.jobs.download.message}
-                      onTrackDownloaded={(track) => {
-                        void loadTracks(query, page, minRating, hideDuplicates);
-                        handlePlayTrack(track);
-                      }}
-                    />
+                  {query.trim() && albums.length === 0 ? (
+                    <p className="empty">No albums match this search.</p>
                   ) : null}
                 </>
               )}
@@ -1114,8 +1433,10 @@ export function LibraryPage() {
               <button
                 type="button"
                 className="icon-btn"
-                disabled={page <= 1}
-                onClick={() => setPage(1)}
+                disabled={explorerListPage <= 1}
+                onClick={() =>
+                  explorerView === 'albums' ? persistAlbumPage(1) : setPage(1)
+                }
                 title="First"
                 aria-label="First"
               >
@@ -1124,8 +1445,12 @@ export function LibraryPage() {
               <button
                 type="button"
                 className="icon-btn"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
+                disabled={explorerListPage <= 1}
+                onClick={() =>
+                  explorerView === 'albums'
+                    ? persistAlbumPage(Math.max(1, albumPage - 1))
+                    : setPage((p) => p - 1)
+                }
                 title="Previous"
                 aria-label="Previous"
               >
@@ -1134,10 +1459,17 @@ export function LibraryPage() {
               <label className="pager-select">
                 <span className="pager-select-label">Page</span>
                 <select
-                  value={Math.min(page, Math.max(pages, 1))}
+                  value={Math.min(explorerListPage, Math.max(pages, 1))}
                   disabled={pages <= 1}
-                  aria-label={`Page ${page} of ${pages}`}
-                  onChange={(event) => setPage(Number(event.target.value))}
+                  aria-label={`Page ${explorerListPage} of ${pages}`}
+                  onChange={(event) => {
+                    const next = Number(event.target.value);
+                    if (explorerView === 'albums') {
+                      persistAlbumPage(next);
+                    } else {
+                      setPage(next);
+                    }
+                  }}
                 >
                   {Array.from({ length: Math.max(pages, 1) }, (_, i) => i + 1).map((p) => (
                     <option key={p} value={p}>
@@ -1149,8 +1481,12 @@ export function LibraryPage() {
               <button
                 type="button"
                 className="icon-btn"
-                disabled={page >= pages}
-                onClick={() => setPage((p) => p + 1)}
+                disabled={explorerListPage >= pages}
+                onClick={() =>
+                  explorerView === 'albums'
+                    ? persistAlbumPage(Math.min(pages, albumPage + 1))
+                    : setPage((p) => p + 1)
+                }
                 title="Next"
                 aria-label="Next"
               >
@@ -1159,15 +1495,20 @@ export function LibraryPage() {
               <button
                 type="button"
                 className="icon-btn"
-                disabled={page >= pages}
-                onClick={() => setPage(pages)}
+                disabled={explorerListPage >= pages}
+                onClick={() =>
+                  explorerView === 'albums' ? persistAlbumPage(pages) : setPage(pages)
+                }
                 title="Last"
                 aria-label="Last"
               >
                 <FiChevronsRight aria-hidden />
               </button>
               <span className="pager-summary">
-                Page {page} / {pages} · {total} songs
+                Page {explorerListPage} / {pages} ·{' '}
+                {explorerView === 'albums'
+                  ? `${explorerListTotal} albums`
+                  : `${explorerListTotal} songs`}
               </span>
               </div>
             </div>
@@ -1338,6 +1679,7 @@ export function LibraryPage() {
         onClear={() => {
           clearSearchHistory();
           setSearchHistory([]);
+          setHistoryCursor(null);
         }}
         onClose={() => setHistoryOpen(false)}
       />
@@ -1417,19 +1759,25 @@ export function LibraryPage() {
 
 function LibraryExplorerPane({
   children,
-  trackCount,
+  explorerView,
+  onExplorerViewChange,
+  playPageCount,
+  playPageLabel,
   onPlayPage,
 }: {
   children: ReactNode;
-  trackCount: number;
+  explorerView: ExplorerView;
+  onExplorerViewChange: (view: ExplorerView) => void;
+  playPageCount: number;
+  playPageLabel: string;
   onPlayPage: () => void;
 }) {
   const accordion = useWorkspaceAccordion();
   const paneOpen = accordion.isOpen('library');
   const addLabel =
-    trackCount === 1
-      ? 'Play page · adds 1 song'
-      : `Play page · adds ${trackCount} songs`;
+    playPageCount === 1
+      ? `Play ${playPageLabel} · adds 1 song`
+      : `Play ${playPageLabel} · adds ${playPageCount} songs`;
 
   return (
     <section className={`library-pane${paneAccordionClass('library', accordion)}`}>
@@ -1438,12 +1786,38 @@ function LibraryExplorerPane({
           <h2>Explorer</h2>
         </PaneAccordionTrigger>
         {paneOpen && (
+          <div
+            className="explorer-view-tabs"
+            role="tablist"
+            aria-label="Explorer view"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={explorerView === 'tracks'}
+              className={explorerView === 'tracks' ? 'is-active' : undefined}
+              onClick={() => onExplorerViewChange('tracks')}
+            >
+              Tracks
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={explorerView === 'albums'}
+              className={explorerView === 'albums' ? 'is-active' : undefined}
+              onClick={() => onExplorerViewChange('albums')}
+            >
+              Albums
+            </button>
+          </div>
+        )}
+        {paneOpen && (
           <button
             type="button"
             className="icon-btn"
             title={addLabel}
             aria-label={addLabel}
-            disabled={trackCount === 0}
+            disabled={playPageCount === 0}
             onClick={onPlayPage}
           >
             <span className="icon-play-plus" aria-hidden>

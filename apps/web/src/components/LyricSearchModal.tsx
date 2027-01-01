@@ -11,6 +11,7 @@ interface LyricSearchModalProps {
   onClose: () => void;
   onApplied?: () => void;
   closeOnBackdropClick?: boolean;
+  replaceExisting?: boolean;
 }
 
 type SearchPhase = 'idle' | 'searching' | 'done';
@@ -25,6 +26,7 @@ export function LyricSearchModal({
   onClose,
   onApplied,
   closeOnBackdropClick,
+  replaceExisting = false,
 }: LyricSearchModalProps) {
   const [query, setQuery] = useState('');
   const [phase, setPhase] = useState<SearchPhase>('idle');
@@ -96,7 +98,13 @@ export function LyricSearchModal({
   };
 
   const markUnavailableIfNeeded = async (): Promise<void> => {
-    if (!track || appliedRef.current || phase !== 'done' || hits.length === 0) {
+    if (
+      replaceExisting ||
+      !track ||
+      appliedRef.current ||
+      phase !== 'done' ||
+      hits.length === 0
+    ) {
       return;
     }
     setMarkingUnavailable(true);
@@ -169,7 +177,7 @@ export function LyricSearchModal({
   return (
     <ModalDialog
       open={open}
-      title="Search lyrics"
+      title={replaceExisting ? 'Replace lyrics' : 'Search lyrics'}
       onClose={handleClose}
       closeOnBackdropClick={closeOnBackdropClick}
       closeDisabled={busy}
@@ -178,9 +186,19 @@ export function LyricSearchModal({
         <div className="modal-body">
           {track && (
             <p>
-              No synced lyrics were found automatically for{' '}
-              <strong>{trackLabel}</strong> ({trackDurationLabel}). Edit the search term and try
-              again.
+              {replaceExisting ? (
+                <>
+                  There are already lyrics for <strong>{trackLabel}</strong> (
+                  {trackDurationLabel}). Search for a replacement if the current lyrics
+                  are wrong.
+                </>
+              ) : (
+                <>
+                  No synced lyrics were found automatically for{' '}
+                  <strong>{trackLabel}</strong> ({trackDurationLabel}). Edit the search term and try
+                  again.
+                </>
+              )}
             </p>
           )}
         </div>
@@ -253,16 +271,18 @@ export function LyricSearchModal({
           <button type="button" onClick={handleClose} disabled={busy}>
             Cancel
           </button>
-          <button type="button" onClick={handleMarkUnavailable} disabled={busy}>
-            No lyrics available
-          </button>
+          {!replaceExisting && (
+            <button type="button" onClick={handleMarkUnavailable} disabled={busy}>
+              No lyrics available
+            </button>
+          )}
           <button
             type="button"
             className="modal-primary"
             disabled={selectedId == null || busy}
             onClick={() => void handleSave()}
           >
-            {saving ? 'Saving…' : 'Save lyrics'}
+            {saving ? 'Saving…' : replaceExisting ? 'Replace lyrics' : 'Save lyrics'}
           </button>
         </div>
     </ModalDialog>

@@ -36,6 +36,7 @@ import {
   queueUpcomingDurations,
   sumQueueItemDurations,
 } from '../duration/listDuration';
+import { canShuffleQueue } from '../queue/canShuffleQueue';
 import { useSession } from '../session/SessionProvider';
 import { PlaylistPane } from './PlaylistPane';
 import { QueueList } from './QueueList';
@@ -80,6 +81,7 @@ interface WorkspaceDndProps {
 
 type ActiveDrag =
   | { kind: 'track'; track: TrackDto; trackIds: number[] }
+  | { kind: 'album'; track: TrackDto; trackIds: number[] }
   | { kind: 'queue'; item: QueueItemDto }
   | { kind: 'playlist-item'; item: PlaylistItemDto };
 
@@ -161,17 +163,19 @@ export function WorkspaceDnd({
       }
       return;
     }
-    if (parsed?.kind === 'track') {
-      const track = tracks.find((entry) => entry.id === parsed.id);
+    if (parsed?.kind === 'track' || parsed?.kind === 'album') {
       const payload = event.active.data.current as { trackIds?: number[] } | undefined;
-      const trackIds =
-        payload?.trackIds && payload.trackIds.length > 0
-          ? payload.trackIds
-          : track
-            ? [track.id]
-            : [];
+      const trackIds = payload?.trackIds ?? [];
+      const track =
+        parsed.kind === 'track'
+          ? tracks.find((entry) => entry.id === parsed.id)
+          : tracks.find((entry) => trackIds.includes(entry.id));
       if (track) {
-        setActive({ kind: 'track', track, trackIds });
+        setActive({
+          kind: parsed.kind === 'album' ? 'album' : 'track',
+          track,
+          trackIds: trackIds.length > 0 ? trackIds : [track.id],
+        });
       }
     }
   };
@@ -187,8 +191,9 @@ export function WorkspaceDnd({
       (kind === 'queue' && parseDragId(event.over?.id ?? '')?.kind === 'queue') ||
       (kind === 'playlist-item' &&
         parseDragId(event.over?.id ?? '')?.kind === 'playlist-item');
-    const canDropOnPlaylist = kind === 'track' || kind === 'queue';
-    const canDropOnQueue = kind === 'track' || kind === 'playlist-item';
+    const canDropOnPlaylist = kind === 'track' || kind === 'album' || kind === 'queue';
+    const canDropOnQueue =
+      kind === 'track' || kind === 'album' || kind === 'playlist-item';
     if (!event.over || sameListReorder) {
       setDropActive(false);
       setDropActivePlaylistId(null);
@@ -253,12 +258,12 @@ export function WorkspaceDnd({
     }
 
     const draggedTrackIds =
-      from.kind === 'track'
+      from.kind === 'track' || from.kind === 'album'
         ? ((event.active.data.current as { trackIds?: number[] } | undefined)?.trackIds ??
-          [from.id])
+          (from.kind === 'track' ? [from.id] : []))
         : [];
 
-    if (from.kind === 'track') {
+    if (from.kind === 'track' || from.kind === 'album') {
       const playlistId = over ? playlistIdForAccept(over.id, selectedPlaylistId) : null;
       if (playlistId != null) {
         const beforeItemId =
@@ -266,7 +271,7 @@ export function WorkspaceDnd({
         const add =
           draggedTrackIds.length > 1
             ? api.addTracksToPlaylist(playlistId, draggedTrackIds, beforeItemId)
-            : api.addToPlaylist(playlistId, from.id, beforeItemId);
+            : api.addToPlaylist(playlistId, draggedTrackIds[0]!, beforeItemId);
         void add.then((detail) => {
           if (selectedPlaylistId === playlistId) {
             onPlaylistChanged(detail);
@@ -280,12 +285,15 @@ export function WorkspaceDnd({
       }
     }
 
-    if (from.kind === 'track' && (to.kind === 'queue' || to.kind === 'drop')) {
+    if (
+      (from.kind === 'track' || from.kind === 'album') &&
+      (to.kind === 'queue' || to.kind === 'drop')
+    ) {
       const beforeId = insertLine?.list === 'queue' ? insertLine.beforeId : null;
       const add =
         draggedTrackIds.length > 1
           ? api.addTracksToQueue(draggedTrackIds, 'end', beforeId)
-          : api.addToQueue(from.id, 'end', beforeId);
+          : api.addToQueue(draggedTrackIds[0]!, 'end', beforeId);
       void add.then(() => {
         if (draggedTrackIds.length > 1) {
           onExplorerBatchDrop?.();
@@ -410,7 +418,9 @@ export function WorkspaceDnd({
           {typeof library === 'function'
             ? library({
                 activeTrackDragIds:
-                  active?.kind === 'track' ? active.trackIds : null,
+                  active?.kind === 'track' || active?.kind === 'album'
+                    ? active.trackIds
+                    : null,
               })
             : library}
           <PlaylistPane
@@ -460,12 +470,14 @@ export function WorkspaceDnd({
             <TrackMain track={active.item.track} muted={!active.item.available} />
           </div>
         ) : null}
-        {active?.kind === 'track' ? (
+        {active?.kind === 'track' || active?.kind === 'album' ? (
           <div className="track-overlay">
             <strong>
-              {active.trackIds.length > 1
-                ? `${active.trackIds.length} songs`
-                : active.track.title}
+              {active.kind === 'album'
+                ? `${active.trackIds.length} songs · album`
+                : active.trackIds.length > 1
+                  ? `${active.trackIds.length} songs`
+                  : active.track.title}
             </strong>
             <span>
               {active.trackIds.length > 1
@@ -480,20 +492,6 @@ export function WorkspaceDnd({
       </DragOverlay>
     </DndContext>
   );
-}
-
-function canShuffleQueue(items: QueueItemDto[], currentQueueItemId: number | null): boolean {
-  if (items.length < 2) {
-    return false;
-  }
-  if (!currentQueueItemId) {
-    return true;
-  }
-  const currentIndex = items.findIndex((item) => item.id === currentQueueItemId);
-  if (currentIndex < 0) {
-    return true;
-  }
-  return items.length - currentIndex - 1 >= 2;
 }
 
 function QueuePane({

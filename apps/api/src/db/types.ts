@@ -82,6 +82,7 @@ export function trackToDto(
     format: row.format,
     lyricStatus: row.lyric_status,
     lyricSource: row.lyric_source,
+    lyricCheckedAt: row.lyric_checked_at,
     rating: row.rating,
     year: row.year,
     genres: parseGenres(row.genres),

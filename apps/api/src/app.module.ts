@@ -7,6 +7,7 @@ import { SessionGateway } from './session/session.gateway';
 import { SessionService } from './session/session.service';
 import { LibraryService } from './library/library.service';
 import { TrackMoveService } from './library/track-move.service';
+import { AlbumsController } from './albums/albums.controller';
 import { LibraryController } from './library/library.controller';
 import { TracksController } from './tracks/tracks.controller';
 import { QueueController } from './queue/queue.controller';
@@ -60,6 +61,7 @@ import { AcoustIdMetadataClient } from './metadata-search/acoustid.client';
     }),
   ],
   controllers: [
+    AlbumsController,
     LibraryController,
     TracksController,
     QueueController,

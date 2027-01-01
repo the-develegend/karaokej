@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   FiPause,
   FiPlay,
+  FiShuffle,
   FiSkipBack,
   FiSkipForward,
   FiVolume1,
@@ -21,9 +22,12 @@ import {
   seekBarMaxMs,
   seekChangeAction,
 } from '../player/seekBar';
+import { canShuffleQueue } from '../queue/canShuffleQueue';
 import { useSession, trackLabel } from '../session/SessionProvider';
+import { ExistingLyricsModal } from './ExistingLyricsModal';
 import { LyricSearchModal } from './LyricSearchModal';
 import { StarRating } from './StarRating';
+import { Toast } from './Toast';
 
 export function PlayerBar({
   compact = false,
@@ -36,8 +40,11 @@ export function PlayerBar({
   const [scrub, setScrub] = useState<number | null>(null);
   const [fetchingLyrics, setFetchingLyrics] = useState(false);
   const [lyricSearchTrack, setLyricSearchTrack] = useState<TrackDto | null>(null);
+  const [replaceExistingLyrics, setReplaceExistingLyrics] = useState(false);
+  const [existingLyricsTrack, setExistingLyricsTrack] = useState<TrackDto | null>(null);
   const [localCoverTrack, setLocalCoverTrack] = useState<TrackDto | null>(null);
   const [volumeOpen, setVolumeOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
   const pointerDownRef = useRef(false);
   const volumeRef = useRef<HTMLDivElement>(null);
   const volumeInputRef = useRef<HTMLInputElement>(null);
@@ -47,6 +54,8 @@ export function PlayerBar({
   useEffect(() => {
     setFetchingLyrics(false);
     setLyricSearchTrack(null);
+    setReplaceExistingLyrics(false);
+    setExistingLyricsTrack(null);
     setScrub(null);
   }, [track?.id]);
 
@@ -98,13 +107,34 @@ export function PlayerBar({
   const crossfadeLabel = crossfadeOn
     ? `Crossfade on, ${state.settings.crossfadeSeconds} seconds`
     : 'Crossfade off';
-  const canFetch = track != null && track.lyricStatus !== 'present';
   const showCover = onShowCover ?? setLocalCoverTrack;
   const VolumeIcon = volume <= 0 ? FiVolumeX : volume < 0.5 ? FiVolume1 : FiVolume2;
+  const shuffleEnabled = canShuffleQueue(
+    state.queue,
+    state.playback.currentQueueItemId,
+  );
+  const shuffleLabel = state.playback.currentQueueItemId
+    ? 'Shuffle upcoming songs'
+    : 'Shuffle queue';
 
   const commitSeek = (value: number) => {
     setScrub(null);
     void api.seek(value);
+  };
+
+  const handleShuffle = () => {
+    void (async () => {
+      try {
+        await api.shuffleQueue();
+        setToast(
+          state.playback.currentQueueItemId
+            ? 'Playlist shuffled for tracks after the currently playing song.'
+            : 'Playlist shuffled.',
+        );
+      } catch (err) {
+        setToast(err instanceof Error ? err.message : String(err));
+      }
+    })();
   };
 
   return (
@@ -122,33 +152,36 @@ export function PlayerBar({
           <LyricStatusBadge
             status={track.lyricStatus}
             fetching={fetchingLyrics}
-            onFetch={
-              canFetch
-                ? async () => {
-                    if (
-                      track.lyricStatus === 'not_found' ||
-                      track.lyricStatus === 'unavailable'
-                    ) {
-                      setLyricSearchTrack(track);
-                      return;
-                    }
-                    setFetchingLyrics(true);
-                    try {
-                      const updated = await api.fetchTrackLyrics(track.id);
-                      if (
-                        updated.lyricStatus !== 'present' &&
-                        updated.lyricStatus !== 'instrumental'
-                      ) {
-                        setLyricSearchTrack(updated);
-                      }
-                    } catch {
-                      /* keep the previous badge if the fetch fails */
-                    } finally {
-                      setFetchingLyrics(false);
-                    }
-                  }
-                : undefined
-            }
+            clickableWhenPresent
+            onFetch={async () => {
+              if (track.lyricStatus === 'present') {
+                setExistingLyricsTrack(track);
+                return;
+              }
+              if (
+                track.lyricStatus === 'not_found' ||
+                track.lyricStatus === 'unavailable'
+              ) {
+                setReplaceExistingLyrics(false);
+                setLyricSearchTrack(track);
+                return;
+              }
+              setFetchingLyrics(true);
+              try {
+                const updated = await api.fetchTrackLyrics(track.id);
+                if (
+                  updated.lyricStatus !== 'present' &&
+                  updated.lyricStatus !== 'instrumental'
+                ) {
+                  setReplaceExistingLyrics(false);
+                  setLyricSearchTrack(updated);
+                }
+              } catch {
+                /* keep the previous badge if the fetch fails */
+              } finally {
+                setFetchingLyrics(false);
+              }
+            }}
           />
         )}
         {track && (
@@ -184,6 +217,16 @@ export function PlayerBar({
         <button
           type="button"
           className="icon-btn"
+          title={shuffleLabel}
+          aria-label={shuffleLabel}
+          disabled={!shuffleEnabled}
+          onClick={handleShuffle}
+        >
+          <FiShuffle aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
           onClick={() => void api.previous()}
           title="Previous"
           aria-label="Previous"
@@ -208,79 +251,98 @@ export function PlayerBar({
         >
           <FiSkipForward aria-hidden />
         </button>
-        <input
-          className="seek"
-          type="range"
-          min={0}
-          max={seekMax}
-          value={Math.min(displayed, seekMax)}
-          onPointerDown={() => {
-            pointerDownRef.current = true;
-          }}
-          onPointerUp={(event) => {
-            pointerDownRef.current = false;
-            commitSeek(Number(event.currentTarget.value));
-          }}
-          onPointerCancel={() => {
-            pointerDownRef.current = false;
-            setScrub(null);
-          }}
-          onChange={(event) => {
-            const value = Number(event.target.value);
-            if (seekChangeAction(pointerDownRef.current) === 'preview') {
-              setScrub(value);
-              return;
-            }
-            commitSeek(value);
-          }}
-          aria-label="Seek"
-        />
-        {!compact && (
-          <span className="player-time">
-            {formatDuration(displayed)} / {formatDuration(durationLabelMs)}
-          </span>
-        )}
-        <div
-          className={`volume${volumeOpen ? ' is-open' : ''}`}
-          ref={volumeRef}
-        >
-          <button
-            type="button"
-            className="icon-btn"
-            title="Volume"
-            aria-label="Volume"
-            aria-expanded={volumeOpen}
-            aria-controls="player-volume-slider"
-            onClick={() => setVolumeOpen((open) => !open)}
+        <div className="player-timing">
+          <input
+            className="seek"
+            type="range"
+            min={0}
+            max={seekMax}
+            value={Math.min(displayed, seekMax)}
+            onPointerDown={() => {
+              pointerDownRef.current = true;
+            }}
+            onPointerUp={(event) => {
+              pointerDownRef.current = false;
+              commitSeek(Number(event.currentTarget.value));
+            }}
+            onPointerCancel={() => {
+              pointerDownRef.current = false;
+              setScrub(null);
+            }}
+            onChange={(event) => {
+              const value = Number(event.target.value);
+              if (seekChangeAction(pointerDownRef.current) === 'preview') {
+                setScrub(value);
+                return;
+              }
+              commitSeek(value);
+            }}
+            aria-label="Seek"
+          />
+          {!compact && (
+            <span className="player-time">
+              {formatDuration(displayed)} / {formatDuration(durationLabelMs)}
+            </span>
+          )}
+          <div
+            className={`volume${volumeOpen ? ' is-open' : ''}`}
+            ref={volumeRef}
           >
-            <VolumeIcon aria-hidden />
-          </button>
-          {volumeOpen ? (
-            <input
-              id="player-volume-slider"
-              ref={volumeInputRef}
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={volume}
-              onChange={(event) => void api.volume(Number(event.target.value))}
-              aria-label="Volume level"
-            />
-          ) : null}
+            <button
+              type="button"
+              className="icon-btn"
+              title="Volume"
+              aria-label="Volume"
+              aria-expanded={volumeOpen}
+              aria-controls="player-volume-slider"
+              onClick={() => setVolumeOpen((open) => !open)}
+            >
+              <VolumeIcon aria-hidden />
+            </button>
+            {volumeOpen ? (
+              <input
+                id="player-volume-slider"
+                ref={volumeInputRef}
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={volume}
+                onChange={(event) => void api.volume(Number(event.target.value))}
+                aria-label="Volume level"
+              />
+            ) : null}
+          </div>
         </div>
       </div>
       {!isPlayer && !compact && (
         <p className="player-hint">This window is following playback. Audio is on another device.</p>
       )}
+      <ExistingLyricsModal
+        open={existingLyricsTrack != null}
+        track={existingLyricsTrack}
+        onClose={() => setExistingLyricsTrack(null)}
+        onSearchLyrics={() => {
+          if (existingLyricsTrack) {
+            setReplaceExistingLyrics(true);
+            setLyricSearchTrack(existingLyricsTrack);
+          }
+          setExistingLyricsTrack(null);
+        }}
+      />
       <LyricSearchModal
         open={lyricSearchTrack != null}
         track={lyricSearchTrack}
-        onClose={() => setLyricSearchTrack(null)}
+        replaceExisting={replaceExistingLyrics}
+        onClose={() => {
+          setLyricSearchTrack(null);
+          setReplaceExistingLyrics(false);
+        }}
       />
       {!onShowCover && (
         <CoverArtModal track={localCoverTrack} onClose={() => setLocalCoverTrack(null)} />
       )}
+      {toast ? <Toast message={toast} onDismiss={() => setToast(null)} /> : null}
     </footer>
   );
 }

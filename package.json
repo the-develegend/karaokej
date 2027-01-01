@@ -1,7 +1,7 @@
 {
   "name": "karaokej",
   "private": true,
-  "version": "0.1.11",
+  "version": "0.1.13",
   "description": "Self-hosted local-network Karaoke appliance",
   "workspaces": [
     "apps/api",

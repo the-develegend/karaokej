@@ -8,6 +8,7 @@ interface TrackMainProps extends HTMLAttributes<HTMLDivElement> {
   muted?: boolean;
   showTrackNo?: boolean;
   onApplySearchTerm?: (term: string) => void;
+  onOpenAlbum?: (track: TrackDto) => void;
 }
 
 export function TrackMain({
@@ -15,6 +16,7 @@ export function TrackMain({
   muted = false,
   showTrackNo = false,
   onApplySearchTerm,
+  onOpenAlbum,
   className,
   ...rest
 }: TrackMainProps) {
@@ -44,14 +46,25 @@ export function TrackMain({
               />
             );
           }
-          if (onApplySearchTerm && segment.kind === 'album') {
-            return (
-              <TrackSearchTerm
-                key={`album-${index}`}
-                term={segment.text}
-                onApplySearchTerm={onApplySearchTerm}
-              />
-            );
+          if (segment.kind === 'album') {
+            if (onOpenAlbum) {
+              return (
+                <TrackSearchTerm
+                  key={`album-${index}`}
+                  term={segment.text}
+                  onApplySearchTerm={() => onOpenAlbum(track)}
+                />
+              );
+            }
+            if (onApplySearchTerm) {
+              return (
+                <TrackSearchTerm
+                  key={`album-${index}`}
+                  term={segment.text}
+                  onApplySearchTerm={onApplySearchTerm}
+                />
+              );
+            }
           }
           return <span key={`${segment.kind}-${index}`}>{segment.text}</span>;
         })}

@@ -17,6 +17,9 @@ import {
   LibraryStatusDto,
   RandomArtistDto,
   ScanIssueDto,
+  AlbumLocateDto,
+  AlbumPageDto,
+  AlbumSort,
   LibrarySort,
   TrackDto,
   TrackPageDto,
@@ -37,6 +40,12 @@ import {
   loadCoverInfoForTracks,
 } from '../covers/cover-lookup';
 import { coverGroupKey } from '../covers/cover-group-key';
+import {
+  attachTracksToAlbumDraft,
+  groupTrackRowsByAlbum,
+  pageForAlbumKey,
+  sortAlbumGroups,
+} from './library-albums';
 import { pruneOrphanedCoverGroups } from '../covers/cover-storage';
 import { SeparationService } from '../karaoke/separation.service';
 import { SessionService } from '../session/session.service';
@@ -745,6 +754,194 @@ export class LibraryService implements OnModuleInit {
   ): number[] {
     const page = this.search(q, 1, 50_000, minRating, hideDuplicates, tagKeys, sort);
     return page.items.map((track) => track.id);
+  }
+
+  private static readonly ALBUM_MATCH_CAP = 50_000;
+
+  searchAlbums(
+    q: string,
+    page: number,
+    limit: number,
+    minRating?: number,
+    hideDuplicates = false,
+    tagKeys: string[] = [],
+    sort: AlbumSort = 'album',
+  ): AlbumPageDto {
+    const safePage = Math.max(1, page);
+    const safeLimit = Math.min(100, Math.max(1, limit));
+    const rows = this.searchAllMatchingRows(
+      q,
+      minRating,
+      hideDuplicates,
+      tagKeys,
+    );
+    const groups = sortAlbumGroups(groupTrackRowsByAlbum(rows), sort);
+    const total = groups.length;
+    const offset = (safePage - 1) * safeLimit;
+    const pageGroups = groups.slice(offset, offset + safeLimit);
+    const allDtos = pageGroups.flatMap((group) => group.rows);
+    const dtoById = new Map(
+      this.tracksToDto(allDtos).map((track) => [track.id, track]),
+    );
+    const items = pageGroups.map((group) => {
+      const tracks = group.rows
+        .map((row) => dtoById.get(row.id))
+        .filter((track): track is TrackDto => track != null);
+      const meta = attachTracksToAlbumDraft(group, tracks);
+      return { ...meta, tracks };
+    });
+    return {
+      items,
+      total,
+      page: safePage,
+      limit: safeLimit,
+    };
+  }
+
+  locateAlbum(
+    key: string,
+    q: string,
+    limit: number,
+    minRating?: number,
+    hideDuplicates = false,
+    tagKeys: string[] = [],
+    sort: AlbumSort = 'album',
+  ): AlbumLocateDto | null {
+    const trimmed = key.trim();
+    if (!trimmed) {
+      return null;
+    }
+    const safeLimit = Math.min(100, Math.max(1, limit));
+    const rows = this.searchAllMatchingRows(
+      q,
+      minRating,
+      hideDuplicates,
+      tagKeys,
+    );
+    const groups = sortAlbumGroups(groupTrackRowsByAlbum(rows), sort);
+    const sortedKeys = groups.map((group) => group.key);
+    const albumPage = pageForAlbumKey(sortedKeys, trimmed, safeLimit);
+    if (albumPage == null) {
+      return null;
+    }
+    return { key: trimmed, page: albumPage };
+  }
+
+  private searchAllMatchingRows(
+    q: string,
+    minRating?: number,
+    hideDuplicates = false,
+    tagKeys: string[] = [],
+  ): TrackRow[] {
+    const cap = LibraryService.ALBUM_MATCH_CAP;
+    const query = q.trim();
+    const rating = this.normalizeMinRating(minRating);
+    const ratingSql = rating == null ? '' : ' AND rating >= ?';
+    const ratingParams = rating == null ? [] : [rating];
+    const availableSql = ' AND available = 1';
+    const tagsFor = (idExpr: string) => this.tagFilterSql(idExpr, tagKeys);
+
+    if (!query) {
+      const tags = tagsFor('id');
+      const baseWhere = `1=1${availableSql}${ratingSql}${tags.sql}`;
+      const baseParams = [...ratingParams, ...tags.params];
+      const orderBy = trackOrderSql('album', {
+        hasQuery: false,
+        fts: false,
+        qualified: false,
+      });
+      if (hideDuplicates) {
+        return this.searchAllDeduped(
+          `SELECT ${TRACK_SELECT_COLUMNS} FROM tracks WHERE ${baseWhere}`,
+          orderBy,
+          baseParams,
+          cap,
+        );
+      }
+      return this.db.raw
+        .prepare(
+          `SELECT ${TRACK_SELECT_COLUMNS} FROM tracks WHERE ${baseWhere}
+           ORDER BY ${orderBy}
+           LIMIT ?`,
+        )
+        .all(...baseParams, cap) as TrackRow[];
+    }
+
+    const match = this.toFtsQuery(query);
+    try {
+      const tags = tagsFor('t.id');
+      const ftsWhere = `tracks_fts MATCH ? AND t.available = 1${ratingSql}${tags.sql}`;
+      const ftsOrder = trackOrderSql('relevance', {
+        hasQuery: true,
+        fts: true,
+        qualified: !hideDuplicates,
+      });
+      const ftsParams = [match, ...ratingParams, ...tags.params];
+      const filteredSql = `SELECT ${TRACK_SELECT_COLUMNS.replace(/\b(\w+)/g, 't.$1')}, rank
+           FROM tracks t
+           JOIN tracks_fts f ON f.rowid = t.id
+           WHERE ${ftsWhere}`;
+      if (hideDuplicates) {
+        return this.searchAllDeduped(filteredSql, ftsOrder, ftsParams, cap);
+      }
+      return this.db.raw
+        .prepare(
+          `SELECT ${TRACK_SELECT_COLUMNS.replace(/\b(\w+)/g, 't.$1')} FROM tracks t
+           JOIN tracks_fts f ON f.rowid = t.id
+           WHERE ${ftsWhere}
+           ORDER BY ${ftsOrder}
+           LIMIT ?`,
+        )
+        .all(...ftsParams, cap) as TrackRow[];
+    } catch (err) {
+      this.logger.warn(`FTS query failed, falling back to LIKE: ${err}`);
+      const like = `%${query.replaceAll('%', '\\%')}%`;
+      const tags = tagsFor('id');
+      const likeWhere = `(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\') AND available = 1${ratingSql}${tags.sql}`;
+      const likeOrder = trackOrderSql('relevance', {
+        hasQuery: true,
+        fts: false,
+        qualified: false,
+      });
+      const likeParams = [like, like, like, ...ratingParams, ...tags.params];
+      if (hideDuplicates) {
+        return this.searchAllDeduped(
+          `SELECT ${TRACK_SELECT_COLUMNS} FROM tracks WHERE ${likeWhere}`,
+          likeOrder,
+          likeParams,
+          cap,
+        );
+      }
+      return this.db.raw
+        .prepare(
+          `SELECT ${TRACK_SELECT_COLUMNS} FROM tracks WHERE ${likeWhere}
+           ORDER BY ${likeOrder}
+           LIMIT ?`,
+        )
+        .all(...likeParams, cap) as TrackRow[];
+    }
+  }
+
+  private searchAllDeduped(
+    filteredSql: string,
+    orderBy: string,
+    params: unknown[],
+    limit: number,
+  ): TrackRow[] {
+    const rowsSql = `
+      WITH filtered AS (${filteredSql}),
+      ranked AS (
+        SELECT *, ROW_NUMBER() OVER (
+          PARTITION BY ${DEDUPE_PARTITION}
+          ORDER BY ${DEDUPE_KEEP_ORDER}
+        ) AS rn
+        FROM filtered
+      )
+      SELECT ${TRACK_SELECT_COLUMNS} FROM ranked WHERE rn = 1
+      ORDER BY ${orderBy}
+      LIMIT ?
+    `;
+    return this.db.raw.prepare(rowsSql).all(...params, limit) as TrackRow[];
   }
 
   private tagFilterSql(

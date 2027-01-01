@@ -21,6 +21,7 @@ interface DraggableTrackRowProps {
   onFetchLyrics: (trackId: number) => void;
   onRate: (trackId: number, rating: number) => void;
   onApplySearchTerm: (term: string) => void;
+  onOpenAlbum?: (track: TrackDto) => void;
   onPlay: (track: TrackDto) => void;
   onEditMetadata: (track: TrackDto) => void;
   onRemoveAiStem: (track: TrackDto) => void;
@@ -40,6 +41,7 @@ export function DraggableTrackRow({
   onFetchLyrics,
   onRate,
   onApplySearchTerm,
+  onOpenAlbum,
   onPlay,
   onEditMetadata,
   onRemoveAiStem,
@@ -132,6 +134,7 @@ export function DraggableTrackRow({
         title="Drag to add to queue"
         showTrackNo={showTrackNo}
         onApplySearchTerm={onApplySearchTerm}
+        onOpenAlbum={onOpenAlbum}
         {...listeners}
       />
       <div className="track-meta">

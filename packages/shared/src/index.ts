@@ -45,6 +45,8 @@ export interface TrackDto {
   format: AudioFormat;
   lyricStatus: LyricStatus;
   lyricSource: LyricSource | null;
+  /** Last time lyrics were fetched or applied; used to reload after an overwrite. */
+  lyricCheckedAt?: number | null;
   /** Cached 0–10 half-star units. Null if the cache has not been populated yet. */
   rating: number | null;
   year: number | null;
@@ -88,6 +90,43 @@ export function parseLibrarySort(value: string | null | undefined): LibrarySort 
     return value as LibrarySort;
   }
   return 'relevance';
+}
+
+/** How album sections in the Explorer are ordered. */
+export const ALBUM_SORTS = ['album', 'artist', 'year'] as const;
+
+export type AlbumSort = (typeof ALBUM_SORTS)[number];
+
+export function parseAlbumSort(value: string | null | undefined): AlbumSort {
+  if (value && (ALBUM_SORTS as readonly string[]).includes(value)) {
+    return value as AlbumSort;
+  }
+  return 'album';
+}
+
+export interface AlbumDto {
+  /** Stable id: cover_group or singles key from the API. */
+  key: string;
+  title: string;
+  artist: string;
+  year: number | null;
+  trackCount: number;
+  coverGroup: string | null;
+  coverVersion: string | null;
+  coverStatus: CoverStatus;
+  tracks: TrackDto[];
+}
+
+export interface AlbumPageDto {
+  items: AlbumDto[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface AlbumLocateDto {
+  key: string;
+  page: number;
 }
 
 export interface TrackPathDto {

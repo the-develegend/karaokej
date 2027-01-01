@@ -6,12 +6,23 @@ interface LyricStatusBadgeProps {
   status: string;
   fetching?: boolean;
   onFetch?: () => void;
+  clickableWhenPresent?: boolean;
 }
 
-export function LyricStatusBadge({ status, fetching = false, onFetch }: LyricStatusBadgeProps) {
+export function LyricStatusBadge({
+  status,
+  fetching = false,
+  onFetch,
+  clickableWhenPresent = false,
+}: LyricStatusBadgeProps) {
   const badge = lyricBadge(status);
-  const canFetch = status !== 'present' && onFetch != null;
-  const fetchLabel = fetching ? 'Fetching…' : 'Fetch lyric';
+  const canFetch =
+    onFetch != null && (status !== 'present' || clickableWhenPresent);
+  const fetchLabel = fetching
+    ? 'Fetching…'
+    : status === 'present'
+      ? 'Replace lyrics'
+      : 'Fetch lyric';
   const icon = badge.icon ? <MdOutlineLyrics aria-hidden /> : null;
   const idle = fetching ? <ProcessingText>Fetching…</ProcessingText> : (icon ?? badge.label);
 

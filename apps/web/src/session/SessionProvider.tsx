@@ -399,7 +399,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [currentTrack?.id, currentTrack?.lyricStatus]);
+  }, [currentTrack?.id, currentTrack?.lyricStatus, currentTrack?.lyricCheckedAt]);
 
   const applyPlayback = useCallback(async () => {
     const generation = ++applyGenerationRef.current;

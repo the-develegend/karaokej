@@ -40,3 +40,23 @@ export function clearSearchHistory(): void {
     /* quota / private mode */
   }
 }
+
+export function previousSearchTerm(
+  history: string[],
+  currentInput: string,
+  cursor: number | null,
+): { term: string; cursor: number } | null {
+  if (history.length === 0) {
+    return null;
+  }
+  const nextCursor =
+    cursor == null
+      ? currentInput.trim() !== '' && currentInput.trim() === history[0]
+        ? 1
+        : 0
+      : cursor + 1;
+  if (nextCursor >= history.length) {
+    return null;
+  }
+  return { term: history[nextCursor], cursor: nextCursor };
+}

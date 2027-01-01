@@ -7,9 +7,14 @@ import { KaraokeBackground } from '../backgrounds/KaraokeBackground';
 import { CoverArt } from '../components/CoverArt';
 import { LyricStage } from '../components/LyricStage';
 import { KaraokePanel } from '../components/KaraokePanel';
+import { LyricSyncPanel } from '../components/LyricSyncPanel';
 import { PlayerBar } from '../components/PlayerBar';
 import { MissingLyricsModal } from '../components/MissingLyricsModal';
 import { LyricSearchModal } from '../components/LyricSearchModal';
+import {
+  lyricDisplayPositionMs,
+  stepLyricOffsetMs,
+} from '../lyrics/lyricOffset';
 
 export function KaraokePage() {
   const { state, lyrics, positionMs, isPlayer, clientId } = useSession();
@@ -17,7 +22,9 @@ export function KaraokePage() {
   const [searchingLyrics, setSearchingLyrics] = useState(false);
   const [missingLyricsTrack, setMissingLyricsTrack] = useState<TrackDto | null>(null);
   const [lyricSearchTrack, setLyricSearchTrack] = useState<TrackDto | null>(null);
+  const [lyricOffsetMs, setLyricOffsetMs] = useState(0);
   const dismissedTrackIdRef = useRef<number | null>(null);
+  const hasLyrics = Boolean(lyrics?.available && lyrics.lines.length > 0);
 
   const handleContinueWithoutLyrics = useCallback(() => {
     if (track) {
@@ -48,6 +55,7 @@ export function KaraokePage() {
     dismissedTrackIdRef.current = null;
     setMissingLyricsTrack(null);
     setLyricSearchTrack(null);
+    setLyricOffsetMs(0);
   }, [track?.id]);
 
   useEffect(() => {
@@ -150,10 +158,18 @@ export function KaraokePage() {
       <LyricStage
         key={track?.id ?? 'idle'}
         lyrics={lyrics}
-        positionMs={positionMs}
+        positionMs={lyricDisplayPositionMs(positionMs, lyricOffsetMs)}
         hasTrack={Boolean(track)}
         searchingLyrics={searchingLyrics}
       />
+      {hasLyrics && (
+        <LyricSyncPanel
+          offsetMs={lyricOffsetMs}
+          onEarlier={() => setLyricOffsetMs((current) => stepLyricOffsetMs(current, -1))}
+          onReset={() => setLyricOffsetMs(0)}
+          onLater={() => setLyricOffsetMs((current) => stepLyricOffsetMs(current, 1))}
+        />
+      )}
       <KaraokePanel />
       <PlayerBar compact />
       <MissingLyricsModal

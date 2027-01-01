@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { FiChevronDown } from 'react-icons/fi';
+import { useEffect, useState } from 'react';
+import { FiChevronDown, FiPlay } from 'react-icons/fi';
 import {
   TrackDto,
   YoutubeSearchHitDto,
@@ -39,6 +39,8 @@ export function SearchMissFallback({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [searchPhase, setSearchPhase] = useState<SearchPhase>('idle');
   const [hits, setHits] = useState<YoutubeSearchHitDto[]>([]);
+  const miss = !hasLibraryMatches;
+  const [detailsOpen, setDetailsOpen] = useState(miss);
 
   const copyYoutubeSearch = async () => {
     try {
@@ -62,19 +64,46 @@ export function SearchMissFallback({
     }
   };
 
-  const searchYoutube = async () => {
+  useEffect(() => {
+    setDetailsOpen(miss);
+    setCopied(false);
+    setLaunchError(null);
+    setDownloadError(null);
+    setSearchError(null);
+    setHits([]);
+    setSearchPhase('idle');
+  }, [query, miss]);
+
+  const shouldSearchYoutube = ytdlpAvailable && (miss || detailsOpen);
+
+  useEffect(() => {
+    if (!shouldSearchYoutube) {
+      return;
+    }
+    let cancelled = false;
     setSearchError(null);
     setSearchPhase('searching');
-    try {
-      const result = await api.searchYoutube(query);
-      setHits(result.hits);
-      setSearchPhase('done');
-    } catch (err) {
-      setHits([]);
-      setSearchPhase('done');
-      setSearchError(err instanceof Error ? err.message : String(err));
-    }
-  };
+    void (async () => {
+      try {
+        const result = await api.searchYoutube(query);
+        if (cancelled) {
+          return;
+        }
+        setHits(result.hits);
+        setSearchPhase('done');
+      } catch (err) {
+        if (cancelled) {
+          return;
+        }
+        setHits([]);
+        setSearchPhase('done');
+        setSearchError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldSearchYoutube, query]);
 
   const downloadHit = async (hit: YoutubeSearchHitDto) => {
     setDownloadError(null);
@@ -94,7 +123,11 @@ export function SearchMissFallback({
 
   return (
     <div className="search-miss-fallback">
-      <details className="search-miss-details">
+      <details
+        className="search-miss-details"
+        open={detailsOpen}
+        onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+      >
         <summary className="search-miss-summary">
           <span className="search-miss-lead">
             {hasLibraryMatches ? (
@@ -104,7 +137,8 @@ export function SearchMissFallback({
               </>
             ) : (
               <>
-                No library match for <strong>{query}</strong>.
+                No library match for <strong>{query}</strong>. Let&apos;s see if
+                we can get it from YouTube:
               </>
             )}
           </span>
@@ -113,20 +147,11 @@ export function SearchMissFallback({
 
         <div className="search-miss-body">
           <section className="search-miss-section search-miss-download">
-            <h3 className="search-miss-heading">Search and download as mp3</h3>
-            <div className="search-miss-actions">
-              <button
-                type="button"
-                disabled={!ytdlpAvailable || searchPhase === 'searching' || downloadRunning}
-                onClick={() => void searchYoutube()}
-              >
-                {searchPhase === 'searching' ? (
-                  <ProcessingText>Searching…</ProcessingText>
-                ) : (
-                  'YouTube'
-                )}
-              </button>
-            </div>
+            {searchPhase === 'searching' ? (
+              <p className="search-miss-hint">
+                <ProcessingText>Searching YouTube...</ProcessingText>
+              </p>
+            ) : null}
             {!ytdlpAvailable ? (
               <p className="search-miss-hint">
                 yt-dlp is not available on this host. Set its path in{' '}
@@ -166,14 +191,15 @@ export function SearchMissFallback({
                       </div>
                       <button
                         type="button"
+                        className={`icon-btn${
+                          downloadingId === hit.id ? ' play-live' : ''
+                        }`}
                         disabled={busy}
+                        title={`Play ${hit.title}`}
+                        aria-label={`Play ${hit.title}`}
                         onClick={() => void downloadHit(hit)}
                       >
-                        {downloadingId === hit.id || downloadRunning ? (
-                          <ProcessingText>Downloading…</ProcessingText>
-                        ) : (
-                          'Download MP3'
-                        )}
+                        <FiPlay aria-hidden />
                       </button>
                     </li>
                   );

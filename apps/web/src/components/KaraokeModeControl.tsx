@@ -3,7 +3,7 @@ import { KaraokeMode, KARAOKE_MODES } from '@karaokej/shared';
 const MODE_LABELS: Record<KaraokeMode, string> = {
   off: 'Off',
   'vocal-reduction': 'Vocal Reduction',
-  ai: 'AI Vocal Removal (Create AI stem)',
+  ai: 'Remove vocals',
 };
 
 interface KaraokeModeControlProps {
@@ -39,9 +39,8 @@ export function KaraokeModeControl({
     <fieldset
       className={`karaoke-mode-control ${compact ? 'compact' : ''}`}
       disabled={disabled}
-      aria-label={compact ? 'Karaoke mode' : undefined}
+      aria-label="Karaoke mode"
     >
-      {!compact && <legend className="karaoke-mode-legend">Karaoke mode</legend>}
       <div className="karaoke-mode-options" role="radiogroup" aria-label="Karaoke mode">
         {KARAOKE_MODES.map((option) => {
           const isAi = option === 'ai';
@@ -61,7 +60,7 @@ export function KaraokeModeControl({
                 checked={active}
                 disabled={optionDisabled}
                 aria-checked={active}
-                aria-describedby={isAi ? 'karaoke-ai-hint' : undefined}
+                aria-describedby={isAi && !demucsAvailable ? 'karaoke-ai-hint' : undefined}
                 onChange={() => onChange(option)}
               />
               <span className="karaoke-mode-dot" aria-hidden>
@@ -72,18 +71,11 @@ export function KaraokeModeControl({
           );
         })}
       </div>
-      {!compact && (
-        <p id="karaoke-ai-hint" className="karaoke-mode-hint">
-          {demucsAvailable
-            ? 'AI mode uses server-side source separation (Demucs). Realtime vocal reduction plays until the instrumental is ready.'
-            : demucsUnavailableHint(false)}
+      {!demucsAvailable ? (
+        <p id="karaoke-ai-hint" className={`karaoke-mode-hint${compact ? ' compact-hint' : ''}`}>
+          {demucsUnavailableHint(compact)}
         </p>
-      )}
-      {compact && !demucsAvailable && (
-        <p id="karaoke-ai-hint" className="karaoke-mode-hint compact-hint">
-          {demucsUnavailableHint(true)}
-        </p>
-      )}
+      ) : null}
     </fieldset>
   );
 }

@@ -3,6 +3,7 @@ import {
   SEARCH_HISTORY_LIMIT,
   addSearchHistoryTerm,
   clearSearchHistory,
+  previousSearchTerm,
   readSearchHistory,
 } from './searchHistory';
 
@@ -81,5 +82,37 @@ describe('searchHistory', () => {
     clearSearchHistory();
     expect(readSearchHistory()).toEqual([]);
     expect(localStorage.getItem('karaokej.searchHistory')).toBeNull();
+  });
+});
+
+describe('previousSearchTerm', () => {
+  it('returns null when history is empty', () => {
+    expect(previousSearchTerm([], '', null)).toBeNull();
+  });
+
+  it('starts at the newest term when the input is empty or different', () => {
+    expect(previousSearchTerm(['queen', 'abba'], '', null)).toEqual({
+      term: 'queen',
+      cursor: 0,
+    });
+    expect(previousSearchTerm(['queen', 'abba'], 'nirvana', null)).toEqual({
+      term: 'queen',
+      cursor: 0,
+    });
+  });
+
+  it('skips the current term when it is already the newest history entry', () => {
+    expect(previousSearchTerm(['queen', 'abba'], 'queen', null)).toEqual({
+      term: 'abba',
+      cursor: 1,
+    });
+  });
+
+  it('walks further back on later clicks and stops at the oldest term', () => {
+    expect(previousSearchTerm(['queen', 'abba', 'nirvana'], 'abba', 1)).toEqual({
+      term: 'nirvana',
+      cursor: 2,
+    });
+    expect(previousSearchTerm(['queen', 'abba', 'nirvana'], 'nirvana', 2)).toBeNull();
   });
 });

@@ -4,6 +4,10 @@ export function trackDragId(trackId: number): string {
   return `track:${trackId}`;
 }
 
+export function albumDragId(albumKey: string): string {
+  return `album:${encodeURIComponent(albumKey)}`;
+}
+
 export function queueDragId(queueItemId: number): string {
   return `queue:${queueItemId}`;
 }
@@ -22,6 +26,7 @@ export function playlistItemDragId(itemId: number): string {
 
 export type ParsedDragId =
   | { kind: 'track'; id: number }
+  | { kind: 'album'; key: string }
   | { kind: 'queue'; id: number }
   | { kind: 'playlist'; id: number }
   | { kind: 'playlist-item'; id: number }
@@ -34,6 +39,9 @@ export function parseDragId(id: string | number): ParsedDragId | null {
   }
   if (value.startsWith('track:')) {
     return { kind: 'track', id: Number(value.slice(6)) };
+  }
+  if (value.startsWith('album:')) {
+    return { kind: 'album', key: decodeURIComponent(value.slice(6)) };
   }
   if (value.startsWith('queue:')) {
     return { kind: 'queue', id: Number(value.slice(6)) };

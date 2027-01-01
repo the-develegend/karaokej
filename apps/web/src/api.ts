@@ -10,6 +10,9 @@ import {
   KaraokeSettingsDto,
   KaraokeStateDto,
   KaraokeTrackSettings,
+  AlbumLocateDto,
+  AlbumPageDto,
+  AlbumSort,
   LibraryRebaseResultDto,
   LibraryScanBodyDto,
   LibrarySort,
@@ -227,6 +230,59 @@ export const api = {
       params.append('tags', tag);
     }
     return request<{ ids: number[] }>(`/api/tracks?${params}`);
+  },
+  albums: (
+    q: string,
+    page: number,
+    limit = 15,
+    minRating = 0,
+    hideDuplicates = false,
+    tagNames: string[] = [],
+    sort: AlbumSort = 'album',
+  ) => {
+    const params = new URLSearchParams({
+      q,
+      page: String(page),
+      limit: String(limit),
+      sort,
+    });
+    if (minRating > 0) {
+      params.set('minRating', String(minRating));
+    }
+    if (hideDuplicates) {
+      params.set('hideDuplicates', '1');
+    }
+    for (const tag of tagNames) {
+      params.append('tags', tag);
+    }
+    return request<AlbumPageDto>(`/api/albums?${params}`);
+  },
+  locateAlbum: (
+    key: string,
+    q: string,
+    limit = 15,
+    minRating = 0,
+    hideDuplicates = false,
+    tagNames: string[] = [],
+    sort: AlbumSort = 'album',
+  ) => {
+    const params = new URLSearchParams({
+      q,
+      limit: String(limit),
+      sort,
+      locate: '1',
+      key,
+    });
+    if (minRating > 0) {
+      params.set('minRating', String(minRating));
+    }
+    if (hideDuplicates) {
+      params.set('hideDuplicates', '1');
+    }
+    for (const tag of tagNames) {
+      params.append('tags', tag);
+    }
+    return request<AlbumLocateDto>(`/api/albums?${params}`);
   },
   addTracksToQueue: (
     trackIds: number[],
